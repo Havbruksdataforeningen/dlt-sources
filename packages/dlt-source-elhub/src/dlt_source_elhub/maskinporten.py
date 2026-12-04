@@ -37,7 +37,7 @@ class MaskinportenError(Exception):
     endpoint. The grant itself stays out of the message.
     """
 
-    def __init__(self, status: int, reason: str, scope: str, consumer_org: str | None):
+    def __init__(self, status: int, reason: str, scope: str, consumer_org: str | None) -> None:
         self.status = status
         self.reason = reason
         self.scope = scope
@@ -59,7 +59,8 @@ def _refusal(response: Response) -> str:
 @configspec
 class MaskinportenCredentials(CredentialsConfiguration):
     """The Maskinporten client as registered in Digdir's self-service portal; dlt resolves it from
-    `[sources.<source>.credentials]`."""
+    `[sources.<source>.credentials]`.
+    """
 
     # dlt: a field without Optional is required, hence the None defaults.
     client_id: str = None  # type: ignore[assignment]
@@ -68,7 +69,7 @@ class MaskinportenCredentials(CredentialsConfiguration):
     maskinporten_url: str = "https://maskinporten.no"
 
     def pem(self) -> str:
-        """A single-line environment variable carries the PEM with `\\n` written out."""
+        r"""A single-line environment variable carries the PEM with `\n` written out."""
         return self.private_key.replace("\\n", "\n")
 
 
@@ -79,7 +80,7 @@ class MaskinportenAuth(AuthBase):
     then issued on its behalf.
     """
 
-    def __init__(self, credentials: MaskinportenCredentials, scope: str, consumer_org: str | None = None):
+    def __init__(self, credentials: MaskinportenCredentials, scope: str, consumer_org: str | None = None) -> None:
         self.credentials = credentials
         self.scope = scope
         self.consumer_org = consumer_org

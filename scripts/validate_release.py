@@ -11,29 +11,31 @@ import sys
 import tomllib
 import urllib.error
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from http import HTTPStatus
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from packaging.version import InvalidVersion, Version
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-class Invalid(Exception):
+class InvalidTagError(Exception):
     """A defect that makes the remaining checks meaningless."""
 
 
 def split_tag(tag: str) -> tuple[str, str]:
     package, sep, vpart = tag.partition("/")
     if not sep or not package or not vpart.startswith("v"):
-        raise Invalid(f"Tag {tag!r} is not of the form <package>/v<version>")
+        raise InvalidTagError(f"Tag {tag!r} is not of the form <package>/v<version>")
     return package, vpart[1:]
 
 
 def load_pyproject(package: str) -> dict:
     path = REPO_ROOT / "packages" / package / "pyproject.toml"
     if not path.is_file():
-        raise Invalid(f"No package {package!r} in packages/")
+        raise InvalidTagError(f"No package {package!r} in packages/")
     print(f"OK: tag names {package}, which exists in the workspace")
     return tomllib.loads(path.read_text(encoding="utf-8"))["project"]
 
@@ -42,7 +44,7 @@ def parse_pep440(version_str: str) -> Version:
     try:
         version = Version(version_str)
     except InvalidVersion:
-        raise Invalid(f"{version_str!r} is not a valid PEP 440 version") from None
+        raise InvalidTagError(f"{version_str!r} is not a valid PEP 440 version") from None
     print(f"OK: {version_str} is valid PEP 440")
     return version
 
@@ -66,14 +68,18 @@ def check_changelog_has_entry(package: str, version: Version, version_str: str) 
     changelog = REPO_ROOT / "packages" / package / "CHANGELOG.md"
     if not changelog.is_file():
         return [
-            f"packages/{package}/CHANGELOG.md does not exist. "
-            "Create it and write the changelog entry before tagging (docs/release.md, step 3)."
+            (
+                f"packages/{package}/CHANGELOG.md does not exist. "
+                "Create it and write the changelog entry before tagging (docs/release.md, step 3)."
+            )
         ]
     text = changelog.read_text(encoding="utf-8")
     if not changelog_has_section(text, version_str):
         return [
-            f"packages/{package}/CHANGELOG.md has no '## [{version_str}]' section. "
-            "Write the changelog entry before tagging (docs/release.md, step 3)."
+            (
+                f"packages/{package}/CHANGELOG.md has no '## [{version_str}]' section. "
+                "Write the changelog entry before tagging (docs/release.md, step 3)."
+            )
         ]
     print(f"OK: CHANGELOG.md has a section for {version_str}")
     return check_changelog_date(package, version_str, text)
@@ -84,27 +90,36 @@ def check_changelog_has_entry(package: str, version: Version, version_str: str) 
 STALE_AFTER_DAYS = 7
 
 
+def release_day() -> date:
+    """Today in Oslo, where the association releases, so a laptop and CI agree on the date."""
+    return datetime.now(tz=ZoneInfo("Europe/Oslo")).date()
+
+
 def check_changelog_date(package: str, version_str: str, text: str) -> list[str]:
     """The section's date must be present, well-formed, and about today."""
     heading = re.search(rf"^## \[{re.escape(version_str)}\](.*)$", text, re.MULTILINE)
     stamped = re.match(r"\s*-\s*(\d{4}-\d{2}-\d{2})\s*$", heading.group(1) if heading else "")
     if not stamped:
         return [
-            f"packages/{package}/CHANGELOG.md heading for {version_str} carries no 'YYYY-MM-DD' date. "
-            "Date-stamp it with the release day (docs/release.md, step 3)."
+            (
+                f"packages/{package}/CHANGELOG.md heading for {version_str} carries no 'YYYY-MM-DD' date. "
+                "Date-stamp it with the release day (docs/release.md, step 3)."
+            )
         ]
     try:
         stamp = date.fromisoformat(stamped.group(1))
     except ValueError:
         return [f"packages/{package}/CHANGELOG.md dates {version_str} as {stamped.group(1)!r}, not a real date."]
 
-    today = date.today()
+    today = release_day()
     if stamp > today:
         return [f"packages/{package}/CHANGELOG.md dates {version_str} as {stamp}, which is in the future."]
     if today - stamp > timedelta(days=STALE_AFTER_DAYS):
         return [
-            f"packages/{package}/CHANGELOG.md dates {version_str} as {stamp}, over {STALE_AFTER_DAYS} days ago. "
-            "Restamp it with the release day (docs/release.md, step 3)."
+            (
+                f"packages/{package}/CHANGELOG.md dates {version_str} as {stamp}, over {STALE_AFTER_DAYS} days ago. "
+                "Restamp it with the release day (docs/release.md, step 3)."
+            )
         ]
     print(f"OK: CHANGELOG.md dates {version_str} {stamp}")
     return []
@@ -118,11 +133,13 @@ def check_not_already_published(version: Version, version_str: str, project: dic
     try:
         with urllib.request.urlopen(url, timeout=10):
             return [
-                f"{project['name']} {version_str} already exists on {host} "
-                "and can never be reused — bump to a fresh version."
+                (
+                    f"{project['name']} {version_str} already exists on {host} "
+                    "and can never be reused — bump to a fresh version."
+                )
             ]
     except urllib.error.HTTPError as e:
-        if e.code == 404:
+        if e.code == HTTPStatus.NOT_FOUND:
             print(f"OK: {version_str} is free on {host}")
             return []
         return [f"Unexpected HTTP {e.code} from {host} — try again."]
@@ -135,7 +152,7 @@ def main(tag: str) -> int:
         package, version_str = split_tag(tag)
         project = load_pyproject(package)
         version = parse_pep440(version_str)
-    except Invalid as e:
+    except InvalidTagError as e:
         print(f"::error::{e}")
         return 1
 
@@ -153,7 +170,7 @@ def main(tag: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv[1:]) != 1:
         print("usage: uv run scripts/validate_release.py <package>/v<version>")
         sys.exit(2)
     sys.exit(main(sys.argv[1]))

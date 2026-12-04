@@ -36,7 +36,7 @@ uv run pytest                    # offline; -m integration hits the live API
 
 CI runs all four against every package. The one required check is `CI OK`.
 
-Changing a version number, `scripts/`, or the release workflow? Those are checked by the repo-level suite instead, from the root:
+The repo-level suite checks what packages share — layout, metadata, the version number, the workflows. Run it from the root:
 
 ```bash
 uv run pytest tests
@@ -49,7 +49,7 @@ Easy to forget:
 
 ## Adding a new source package
 
-A new supplier means a new package, and the recipe for one is its own document: [`docs/new-package.md`](docs/new-package.md).
+APIs that no package's credentials open yet mean a new package, and the recipe for one is its own document: [`docs/new-package.md`](docs/new-package.md).
 
 ## Pull requests
 
@@ -65,7 +65,7 @@ Releasing is separate from any pull request: [`docs/release.md`](docs/release.md
 
 ## Conventions
 
-[`docs/source-guidelines.md`](docs/source-guidelines.md) for source code, [`docs/AGENTS.md`](docs/AGENTS.md) for anything you write in prose, [`docs/monorepo.md`](docs/monorepo.md) for why one repo holds many packages.
+What can be checked is checked: `uv run pytest tests` at the root, and each package's ruff, pyright and pytest. Terms come from [`GLOSSARY-MAP.md`](GLOSSARY-MAP.md) and the package's `GLOSSARY.md`. Why one repo holds many packages: [`docs/monorepo.md`](docs/monorepo.md).
 
 ## Licensing
 

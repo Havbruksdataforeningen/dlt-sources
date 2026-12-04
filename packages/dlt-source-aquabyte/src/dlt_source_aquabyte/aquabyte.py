@@ -10,10 +10,13 @@ they come from the resource's incremental, which is where a caller sets a window
 windowed resource also takes `max_window_days`, the width its window is split at.
 """
 
+from collections.abc import Iterator
 from typing import Any
 
 import dlt
 from dlt.common.schema.typing import TScd2StrategyDict
+from dlt.common.typing import TDataItems
+from dlt.sources import DltResource
 from dlt.sources.helpers.rest_client.auth import APIKeyAuth
 from dlt.sources.helpers.rest_client.client import RESTClient
 from dlt.sources.helpers.rest_client.paginators import (
@@ -71,15 +74,17 @@ def _windowed_queries(
 
 
 @dlt.source(max_table_nesting=0)
-def aquabyte_source(
+def aquabyte_source(  # noqa: C901 — each resource is a closure over the one client, and counts here
     base_url: str = dlt.config.value,
     api_key: str = dlt.secrets.value,
     initial_date: str | None = None,
     initial_time: str | None = None,
-):
+) -> tuple[DltResource, ...]:
     """Aquabyte API v3 dlt source. All resources share one RESTClient.
 
     Args:
+        base_url: The API root, e.g. `https://api.aquabyte.ai/v3/`.
+        api_key: Sent as the `apikey` header.
         initial_date: Cursor start for the date-based resources (YYYY-MM-DD). Needed only
             when such a resource runs without a bound window; erroring then, not before.
         initial_time: As `initial_date`, for the time-based resources (ISO 8601).
@@ -91,7 +96,7 @@ def aquabyte_source(
     )
 
     @dlt.resource(write_disposition=SCD2, merge_key="id", columns=SITE_COLUMNS)
-    def sites(site_id: str | None = None, params: dict[str, Any] | None = None):
+    def sites(site_id: str | None = None, params: dict[str, Any] | None = None) -> Iterator[TDataItems]:
         """Every site from `GET /sites`, or one from `GET /sites/{siteId}` when `site_id` is bound.
 
         Both endpoints write the same table.
@@ -113,7 +118,7 @@ def aquabyte_source(
         incremental_from_time: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "fromTime", initial_value=initial_time
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Environmental readings from `GET /environmental`."""
         for query in _windowed_queries(
             "environmental", TIME_PARAMS, incremental_from_time, params, max_window_days, penId=pen_id, period=period
@@ -121,7 +126,7 @@ def aquabyte_source(
             yield from client.paginate("/environmental", params=query, data_selector="data")
 
     @dlt.resource(write_disposition="replace", columns=ENVIRONMENTAL_LATEST_COLUMNS)
-    def environmental_latest(pen_id: str = "all", params: dict[str, Any] | None = None):
+    def environmental_latest(pen_id: str = "all", params: dict[str, Any] | None = None) -> Iterator[TDataItems]:
         """The latest environmental reading per pen from `GET /environmental/latest`."""
         yield from client.paginate(
             "/environmental/latest",
@@ -139,7 +144,7 @@ def aquabyte_source(
         incremental_date: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "date", initial_value=initial_date
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Daily biomass from `GET /biomass`."""
         for query in _windowed_queries(
             "biomass", DATE_PARAMS, incremental_date, params, max_window_days, penId=pen_id, bucketSize=bucket_size
@@ -158,7 +163,7 @@ def aquabyte_source(
         incremental_slaughter_start_date: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "slaughterStartDate", initial_value=initial_date
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Harvest reports from `GET /biomass/harvestReport`."""
         for query in _windowed_queries(
             "harvest_report", DATE_PARAMS, incremental_slaughter_start_date, params, max_window_days, penId=pen_id
@@ -178,7 +183,7 @@ def aquabyte_source(
         incremental_date: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "date", initial_value=initial_date
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Lice counts from `GET /liceCount`."""
         for query in _windowed_queries(
             "lice_count", DATE_PARAMS, incremental_date, params, max_window_days, penId=pen_id
@@ -194,7 +199,7 @@ def aquabyte_source(
         incremental_from_time: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "fromTime", initial_value=initial_time
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Swim speed and tilt from `GET /behaviour/swimSpeed`."""
         for query in _windowed_queries(
             "behaviour_swim_speed",
@@ -215,7 +220,7 @@ def aquabyte_source(
         incremental_from_time: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "fromTime", initial_value=initial_time
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Breathing index from `GET /behaviour/breathingIndex`, which documents no `period`."""
         for query in _windowed_queries(
             "behaviour_breathing_index", TIME_PARAMS, incremental_from_time, params, max_window_days, penId=pen_id
@@ -230,7 +235,7 @@ def aquabyte_source(
         incremental_date: dlt.sources.incremental[str] | None = dlt.sources.incremental(
             "date", initial_value=initial_date
         ),
-    ):
+    ) -> Iterator[TDataItems]:
         """Welfare scores from `GET /welfareScores` — one row per pen and date, categories nested."""
         for query in _windowed_queries(
             "welfare_scores", DATE_PARAMS, incremental_date, params, max_window_days, penId=pen_id

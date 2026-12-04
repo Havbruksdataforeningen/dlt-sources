@@ -109,7 +109,7 @@ def windows_to_request(
         raise ValueError(f"{resource}: a window cap must be at least 1 day, got {window_cap_days}.")
     try:
         return _split(start, end, timedelta(days=window_cap_days))
-    except _UnmeasurableWindow as why:
+    except _UnmeasurableWindowError as why:
         # dlt hides the API's `detail` by default, so the refusal this may cause arrives as a
         # bare `400 Client Error` that explains nothing. `REFERENCE.md#logging`.
         logger.warning(
@@ -124,21 +124,21 @@ def windows_to_request(
         return [(start, end)]
 
 
-class _UnmeasurableWindow(Exception):
+class _UnmeasurableWindowError(Exception):
     """The start and end cannot be subtracted; the message says why."""
 
 
 def _split(start: Any, end: Any, window_cap: timedelta) -> list[Window]:
     if not isinstance(start, str) or not isinstance(end, str | None):
-        raise _UnmeasurableWindow("they are not both strings")
+        raise _UnmeasurableWindowError("they are not both strings")
     try:
         span_start = _as_date_or_time(start)
         span_end = _as_date_or_time(end) if end is not None else _today_or_now(span_start)
         width = span_end - span_start
     except ValueError:
-        raise _UnmeasurableWindow("one of them is not ISO 8601") from None
+        raise _UnmeasurableWindowError("one of them is not ISO 8601") from None
     except TypeError:
-        raise _UnmeasurableWindow("they are different kinds of value") from None
+        raise _UnmeasurableWindowError("they are different kinds of value") from None
 
     end_text = end if end is not None else _written_like(span_end, start)
     if width <= window_cap:

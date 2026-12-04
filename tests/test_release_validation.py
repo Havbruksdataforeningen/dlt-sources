@@ -27,7 +27,8 @@ PACKAGES = sorted(path for path in (REPO_ROOT / "packages").iterdir() if (path /
 def _load_validator():
     """`scripts/validate_release.py` is a PEP 723 script, not an installed module."""
     spec = importlib.util.spec_from_file_location("validate_release", REPO_ROOT / "scripts" / "validate_release.py")
-    assert spec and spec.loader
+    assert spec
+    assert spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -56,7 +57,7 @@ def _released_tags() -> list[tuple[str, str]]:
 # --- The three places, checked against each other on every pull request ---
 
 
-def changelog_disagreement(package: str, version: str, changelog: str, released: bool) -> str | None:
+def changelog_disagreement(package: str, version: str, changelog: str, *, released: bool) -> str | None:
     """Why `changelog` fails to describe `version`, or None when it does.
 
     A release pull request bumps `pyproject.toml` and dates the changelog section together, so
@@ -65,8 +66,11 @@ def changelog_disagreement(package: str, version: str, changelog: str, released:
     at `## [Unreleased]`, which is the right state and must not be read as drift.
     """
     if not released:
-        if "## [Unreleased]" not in changelog:
+        unreleased = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[|\Z)", changelog, re.MULTILINE | re.DOTALL)
+        if not unreleased:
             return f"{package} has never been released, so CHANGELOG.md should collect entries under '## [Unreleased]' (docs/new-package.md)."
+        if not re.search(r"^- ", unreleased.group(1), re.MULTILINE):
+            return f"{package} has never been released, and its '## [Unreleased]' section has no entry. Say what the first release gives a consumer."
         return None
     if not validate_release.changelog_has_section(changelog, version):
         return f"{package} declares {version} in pyproject.toml with no '## [{version}]' section in CHANGELOG.md. Write the entry, or bump the version back (docs/release.md, step 3)."
@@ -80,8 +84,11 @@ def test_a_bump_that_forgot_the_changelog_is_drift():
 
 def test_a_package_awaiting_its_first_release_is_not_drift():
     """Its pyproject declares 0.1.0 while the changelog is still collecting under Unreleased."""
-    assert not changelog_disagreement("p", "0.1.0", "## [Unreleased]\n", released=False)
-    assert changelog_disagreement("p", "0.1.0", "# Changelog\n", released=False), "but an empty one is"
+    assert not changelog_disagreement("p", "0.1.0", "## [Unreleased]\n\n### Added\n\n- The package.\n", released=False)
+    assert changelog_disagreement("p", "0.1.0", "# Changelog\n", released=False), "but one with no section is"
+    assert changelog_disagreement("p", "0.1.0", "## [Unreleased]\n\n### Added\n", released=False), (
+        "and so is one with no entry"
+    )
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda path: path.name)
@@ -154,13 +161,13 @@ def test_a_well_formed_tag_splits_into_package_and_version(tag: str, expected: t
 )
 def test_a_tag_that_names_no_package_and_version_is_refused(tag: str):
     """`<package>/v<version>` is what the release workflow selects on, so nothing else may pass."""
-    with pytest.raises(validate_release.Invalid):
+    with pytest.raises(validate_release.InvalidTagError):
         validate_release.split_tag(tag)
 
 
 def test_a_version_the_index_would_refuse_is_refused_first():
     """`0.3.0-hotfix` is the shape of the mistake: a suffix PyPI has no meaning for."""
-    with pytest.raises(validate_release.Invalid):
+    with pytest.raises(validate_release.InvalidTagError):
         validate_release.parse_pep440("0.3.0-hotfix")
 
     assert validate_release.parse_pep440("0.3.0rc1").is_prerelease, "a candidate is still valid"
@@ -196,7 +203,7 @@ def test_a_changelog_date_that_would_ship_wrong_is_caught(heading: str, why: str
 
 
 def test_a_changelog_dated_today_passes():
-    today = validate_release.date.today().isoformat()
+    today = validate_release.release_day().isoformat()
 
     assert not validate_release.check_changelog_date("dlt-source-aquabyte", "0.3.0", f"## [0.3.0] - {today}\n")
 

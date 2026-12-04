@@ -152,7 +152,8 @@ class FakeElhub:
 
     def expire_tokens(self) -> None:
         """Every token issued so far is expired at Elhub before the client thinks so: a request prepared before
-        a laptop slept and sent after it woke."""
+        a laptop slept and sent after it woke.
+        """
         self.issued_at = dict.fromkeys(self.issued_at, -math.inf)
 
     def leave_unanswered(self, times: int) -> None:
@@ -241,7 +242,8 @@ def _response(prepared: PreparedRequest, status: int, payload: dict[str, Any] | 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> FakeElhub:
     """The fake transport, for every `requests` session in the process, and a clock only sleeping moves,
-    which the token's expiry follows too."""
+    which the token's expiry follows too.
+    """
     fake = FakeElhub()
     start = time.time()
 

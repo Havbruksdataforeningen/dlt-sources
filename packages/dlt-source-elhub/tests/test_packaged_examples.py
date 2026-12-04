@@ -1,6 +1,8 @@
 """The packaged `.dlt/*.example` files are checked by using them: copied into a throwaway dlt project,
-the source is built with no arguments and no environment. The README inlines the same two files."""
+the source is built with no arguments and no environment. The README inlines the same two files.
+"""
 
+import inspect
 import re
 import shutil
 import tomllib
@@ -77,8 +79,6 @@ def test_config_example_documents_only_real_resource_params(source_from_examples
 
 def test_config_example_documents_only_real_source_settings():
     """The commented `[sources.elhub]` settings are arguments `elhub_source` takes."""
-    import inspect
-
     section = CONFIG_EXAMPLE.read_text().split("[sources.elhub]", 1)[1].split("\n# [", 1)[0]
     documented = set(re.findall(r"^#?\s*(\w+)\s*=", section, re.MULTILINE))
     assert documented <= set(inspect.signature(elhub_source).parameters), documented

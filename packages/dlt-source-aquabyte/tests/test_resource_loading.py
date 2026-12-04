@@ -84,7 +84,8 @@ def test_resource_always_sends_a_window_start(mock_rest_client, endpoint):
 def test_resource_requests_the_window_a_backfill_incremental_carries(mock_rest_client, endpoint):
     """A bound backfill incremental drives both window params — start from its
     `initial_value`, end from its `end_value` — so the API is asked for exactly the
-    rows dlt will keep. A window inside the window cap is one request."""
+    rows dlt will keep. A window inside the window cap is one request.
+    """
     start, end = endpoint.cursor.window
     window = dlt.sources.incremental(initial_value=start, end_value=end)
     _run(mock_rest_client, endpoint, "test_backfill", **{endpoint.incremental_argument: window})
@@ -111,7 +112,8 @@ def test_resource_splits_its_window_at_a_bound_max_window_days(mock_rest_client,
 @pytest.mark.parametrize("endpoint", WINDOWED_ENDPOINTS, ids=lambda endpoint: endpoint.resource)
 def test_resource_refuses_to_run_without_a_window_start(mock_rest_client, endpoint, without_configured_starts):
     """No cursor value and no start in `params`: an error naming the config key, never a
-    request the API answers with a default window of its own."""
+    request the API answers with a default window of its own.
+    """
     mock_rest_client.paginate.side_effect = serve({endpoint.path: endpoint.records})
 
     source = aquabyte_source(base_url=SOURCE_CONFIG["base_url"], api_key=SOURCE_CONFIG["api_key"])

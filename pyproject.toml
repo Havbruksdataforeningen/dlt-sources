@@ -9,14 +9,20 @@ line-length = 120
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "S"]
-ignore = ["E501", "B008"]
+# The packages' rule set (see any packages/*/pyproject.toml for each reason).
+select = ["ALL"]
+ignore = ["COM812", "E501", "CPY001", "D1", "D205", "ANN401", "EM", "TRY003", "PLR0913", "PLR0917", "B008"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # Tests use assert (S101), and read the tag list by running `git` (S603, S607). The
 # argument list is literal and `git` is resolved from PATH on purpose: a developer's
-# checkout and CI's put it in different places.
-"tests/**" = ["S101", "S603", "S607"]
+# checkout and CI's put it in different places. Neither directory is a package (INP001).
+"tests/**" = ["S101", "S603", "S607", "PLR2004", "ARG", "SLF001", "ANN", "INP001"]
+# A PEP 723 script run from the command line: it prints its verdict (T201).
+"scripts/**" = ["T201", "INP001"]
 
 [tool.ruff.format]
 quote-style = "double"
