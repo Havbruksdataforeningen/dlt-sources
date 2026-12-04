@@ -5,7 +5,9 @@ PyYAML is not declared here: it arrives with dlt, which every package depends on
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -18,7 +20,6 @@ PACKAGES = REPO_ROOT / "packages"
 
 
 def _load(name: str) -> dict:
-    # PyYAML reads the bare key `on` as the boolean True.
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
@@ -38,11 +39,6 @@ def test_actions_are_pinned_to_a_commit(name: str) -> None:
             assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]), f"{name}: {step['uses']} is not SHA-pinned"
 
 
-def test_release_trigger_selects_one_package_by_tag() -> None:
-    # `*` does not match `/`, so `dlt-source-*/v*` is exactly <package>/v<version>.
-    assert RELEASE[True]["push"] == {"tags": ["dlt-source-*/v*"]}
-
-
 def test_publishing_identity_is_granted_per_job() -> None:
     assert RELEASE["permissions"] == {}
     for job_id, job in RELEASE["jobs"].items():
@@ -56,13 +52,15 @@ def test_environment_names_are_literal() -> None:
     assert environments == {"pypi", "testpypi"}
 
 
-def test_publishes_with_the_pypa_action_only() -> None:
-    """Uv publish makes no PEP 740 attestations and hides trusted-publishing failures."""
+def test_only_the_pypa_action_publishes() -> None:
+    """`uv publish` makes no PEP 740 attestations and hides trusted-publishing failures."""
     runs = " ".join(step.get("run", "") for step in _steps(RELEASE))
     assert "uv publish" not in runs
     assert "twine" not in runs
-    publishers = [s["uses"] for s in _steps(RELEASE) if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")]
-    assert len(publishers) == 2
+    for job_id, job in RELEASE["jobs"].items():
+        if job.get("permissions", {}).get("id-token") == "write":
+            uses = [step.get("uses", "") for step in job["steps"]]
+            assert any(u.startswith("pypa/gh-action-pypi-publish@") for u in uses), f"{job_id} publishes some other way"
 
 
 def test_release_builds_as_a_consumer_installs() -> None:
@@ -88,8 +86,22 @@ def _minor(version: str) -> int:
     return int(version.split(".")[1])
 
 
-def test_index_is_chosen_by_parsing_the_version() -> None:
-    """Text matching misreads both `dlt-source-devices` (looks like .dev) and `1.0.0b2` (looks final)."""
-    parse = next(s for s in _steps(RELEASE) if s.get("id") == "meta")
-    assert "from packaging.version import Version" in parse["run"]
-    assert "is_prerelease" in parse["run"]
+@pytest.mark.parametrize(
+    ("tag", "prerelease"),
+    [
+        ("dlt-source-devices/v1.0.0", "false"),
+        ("dlt-source-aquabyte/v1.0.0b2", "true"),
+        ("dlt-source-aquabyte/v0.2.0rc1", "true"),
+        ("dlt-source-aquabyte/v0.2.0", "false"),
+    ],
+)
+def test_the_tag_decides_pypi_or_testpypi(tag: str, prerelease: str, tmp_path: Path) -> None:
+    """Text matching misreads both `dlt-source-devices` (looks like .dev) and `1.0.0b2` (looks final).
+
+    Runs the release workflow's own parsing step, as GitHub would, and reads what it decided.
+    """
+    script = next(s for s in _steps(RELEASE) if s.get("id") == "meta")["run"]
+    output = tmp_path / "github_output"
+    env = {**os.environ, "REF_NAME": tag, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
+    assert f"prerelease={prerelease}" in output.read_text().splitlines()

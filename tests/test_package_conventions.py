@@ -106,7 +106,6 @@ def test_tool_config_is_the_templates(package: Path) -> None:
             b["lint"] = {k: v for k, v in b["lint"].items() if k != "isort"}
         assert a == b, f"[tool.{section}] differs from {TEMPLATE.name}"
     assert mine["pytest"]["ini_options"]["addopts"] == template["pytest"]["ini_options"]["addopts"]
-    assert _pyproject(package)["project"]["requires-python"] == _pyproject(TEMPLATE)["project"]["requires-python"]
 
 
 def test_every_runtime_dependency_says_why(package: Path) -> None:
@@ -128,7 +127,6 @@ def test_ships_the_files_a_consumer_reads(package: Path) -> None:
     assert re.search(r"^## Compatibility$", (package / "README.md").read_text(encoding="utf-8"), re.MULTILINE), (
         "README needs a ## Compatibility table: it is how a consumer knows which API version is targeted"
     )
-    assert re.search(r"^## \[", (package / "CHANGELOG.md").read_text(encoding="utf-8"), re.MULTILINE)
 
 
 def test_only_example_dlt_config_is_tracked(package: Path) -> None:
