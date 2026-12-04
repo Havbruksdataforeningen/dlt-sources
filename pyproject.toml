@@ -1,6 +1,13 @@
 [tool.uv.workspace]
 members = ["packages/*"]
 
+# Tools for the repository itself, not for any package. In uv.lock, so Dependabot keeps them current.
+[dependency-groups]
+dev = [
+    # Audits .github/workflows; CI's Workflows job.
+    "zizmor>=1.33",
+]
+
 # Configuration for the repo-level suite in `tests/`, which checks what spans packages —
 # the version number in `pyproject.toml`, `CHANGELOG.md` and the git tag. Each package
 # configures its own tools; nothing here reaches inside one. See `docs/testing.md`.

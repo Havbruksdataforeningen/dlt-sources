@@ -31,14 +31,6 @@ def _steps(workflow: dict):
 RELEASE = _load("release.yml")
 
 
-@pytest.mark.parametrize("name", sorted(p.name for p in WORKFLOWS.glob("*.yml")))
-def test_actions_are_pinned_to_a_commit(name: str) -> None:
-    """A tag can be moved under us; a SHA cannot. Dependabot keeps the pins current."""
-    for step in _steps(_load(name)):
-        if "uses" in step:
-            assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", step["uses"]), f"{name}: {step['uses']} is not SHA-pinned"
-
-
 def test_publishing_identity_is_granted_per_job() -> None:
     assert RELEASE["permissions"] == {}
     for job_id, job in RELEASE["jobs"].items():

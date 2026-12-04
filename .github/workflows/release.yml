@@ -31,7 +31,9 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          enable-cache: true
+          # No cache: a release builds only from what this run downloads, never from a cache
+          # another workflow run could have written.
+          enable-cache: false
 
       # Split "<package>/v<version>" once, and let `packaging` classify the
       # version. Handles rc1 / b2 / a1 / .dev1 / .post1 correctly.
@@ -69,7 +71,9 @@ jobs:
       # tool.uv.sources workspace redirects disabled — so a workspace-internal
       # dependency that would not resolve from PyPI fails here, not downstream.
       - name: Build
-        run: uv build --package "${{ steps.meta.outputs.package }}" --no-sources
+        env:
+          PACKAGE: ${{ steps.meta.outputs.package }}
+        run: uv build --package "$PACKAGE" --no-sources
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
