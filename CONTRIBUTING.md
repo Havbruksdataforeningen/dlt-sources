@@ -36,7 +36,7 @@ uv run pytest                    # offline; -m integration hits the live API
 
 CI runs all four against every package. The one required check is `CI OK`.
 
-Changing a version number, `scripts/`, or the release workflow? Those are checked by the repo-level suite instead, from the root:
+The repo-level suite checks what packages share — layout, metadata, the version number, the workflows. Run it from the root:
 
 ```bash
 uv run pytest tests

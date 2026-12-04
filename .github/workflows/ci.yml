@@ -129,6 +129,17 @@ jobs:
             (cd "${d}" && uv run pytest --cov --cov-report=term-missing)
             echo "::endgroup::"
           done
+      # A test run writes only inside pytest's tmp_path. Left to its defaults, dlt puts a
+      # .duckdb in the working directory and pipeline state under ~/.dlt, where it piles up.
+      - name: Tests left no pipeline behind
+        run: |
+          set -euo pipefail
+          stray="$(find . -path ./.venv -prune -o -name '*.duckdb*' -print)"
+          if [ -n "${stray}" ] || [ -d ~/.dlt/pipelines ]; then
+            echo "::error::A test wrote a pipeline outside tmp_path: ${stray} $(ls ~/.dlt/pipelines 2>/dev/null)"
+            echo "Point DLT_LOCAL_DIR and DLT_DATA_DIR at tmp_path, as packages/dlt-source-aquabyte/tests/conftest.py does."
+            exit 1
+          fi
 
   # The version number lives in three places — pyproject.toml, CHANGELOG.md and the git
   # tag — and only the tag is checked at release time, when it is already too late to fix

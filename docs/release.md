@@ -218,12 +218,4 @@ Reversing a transfer is not documented. Treat it as one way.
 
 ## Rules for the release workflow
 
-You only need these if you are changing [`release.yml`](../.github/workflows/release.yml). Whatever you change, keep these true:
-
-- **Tags are `<package>/vX.Y.Z`.** GitHub's `*` does not match `/`, so `dlt-source-aquabyte/v*` selects exactly one package. `ing-bank/ordeq`, a uv workspace publishing to PyPI, uses the same scheme.
-- **PyPI or TestPyPI is decided by parsing the version** with `packaging`, never by looking for text in the tag. Text matching is wrong in both directions: a package named `dlt-source-devices` looks like a dev release, and `1.0.0b2` — a real pre-release — looks final.
-- **Publish with `pypa/gh-action-pypi-publish`, not `uv publish`.** uv generates no PEP 740 attestations, and its default trusted-publishing mode hides authentication failures.
-- **Trusted Publishing only, no stored tokens.** `id-token: write` goes at job level, never workflow level.
-- **Build with `uv build --package <pkg> --no-sources`,** so the package is built the way someone installing it from PyPI gets it.
-- **Environment names are fixed text — `pypi` and `testpypi`.** If the name came from an expression, GitHub would create any unknown environment with no protection rules, and a new package would publish ungated.
-- **Pin the publish action to a commit SHA.** It holds our PyPI identity. [`.github/dependabot.yml`](../.github/dependabot.yml) keeps that pin, and every other one, from going stale — a SHA cannot be moved under us, but it does not pick up the action's own security fixes either.
+If you change [`release.yml`](../.github/workflows/release.yml), `tests/test_workflows.py` holds the rules it must keep, each with its reason. `ing-bank/ordeq`, a uv workspace publishing to PyPI, uses the same tag scheme.
