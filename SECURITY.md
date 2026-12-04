@@ -14,7 +14,7 @@ These packages are libraries. They hold a supplier's API credentials and talk to
 - A request that skips TLS verification, or sends credentials somewhere other than the configured API.
 - A dependency with a known vulnerability that a consumer inherits by installing the package.
 
-Out of scope: how *you* store your API key, and how your destination or orchestrator is configured. Those are your stack's decisions, which these packages deliberately do not make — see [`docs/source-guidelines.md`](docs/source-guidelines.md).
+Out of scope: how *you* store your API key, and how your destination or orchestrator is configured. Those are your stack's decisions, which these packages deliberately do not make.
 
 ## Supported versions
 

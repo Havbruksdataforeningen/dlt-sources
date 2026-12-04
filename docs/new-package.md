@@ -41,11 +41,9 @@ uv run pytest tests
 | `specs/` | Replace `openapi.json` with your supplier's spec, or drop the folder if they publish none |
 | `.dlt/config.toml.example`, `.dlt/secrets.toml.example` | Rewrite for your config keys. These two are the only `.dlt/` files that belong in git; the real `config.toml` and `secrets.toml` are gitignored |
 | `README.md` | Rewrite, keeping the `## Compatibility` table |
-| `CHANGELOG.md` | Empty it down to an `## [Unreleased]` heading |
-| `GLOSSARY.md` | Rewrite. See [`domain.md`](domain.md) for what belongs in it |
+| `CHANGELOG.md` | Empty it down to `## [Unreleased]`, with one entry saying what the first release gives a consumer |
+| `GLOSSARY.md` | Rewrite: the supplier's terms, as their API uses them |
 | `REFERENCE.md` | Rewrite, or drop it until the package has operational detail worth separating from the README |
-
-Read [`source-guidelines.md`](source-guidelines.md) before writing the source code.
 
 **4. Run the package checks** from [`CONTRIBUTING.md`](../CONTRIBUTING.md#changing-a-package), and build it the way the release will: `uv build --package dlt-source-<sourcename> --no-sources`.
 

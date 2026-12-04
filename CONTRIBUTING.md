@@ -65,7 +65,7 @@ Releasing is separate from any pull request: [`docs/release.md`](docs/release.md
 
 ## Conventions
 
-[`docs/source-guidelines.md`](docs/source-guidelines.md) for source code, [`docs/AGENTS.md`](docs/AGENTS.md) for anything you write in prose, [`docs/monorepo.md`](docs/monorepo.md) for why one repo holds many packages.
+What can be checked is checked: `uv run pytest tests` at the root, and each package's ruff, pyright and pytest. Terms come from [`GLOSSARY-MAP.md`](GLOSSARY-MAP.md) and the package's `GLOSSARY.md`. Why one repo holds many packages: [`docs/monorepo.md`](docs/monorepo.md).
 
 ## Licensing
 

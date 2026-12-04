@@ -65,8 +65,11 @@ def changelog_disagreement(package: str, version: str, changelog: str, released:
     at `## [Unreleased]`, which is the right state and must not be read as drift.
     """
     if not released:
-        if "## [Unreleased]" not in changelog:
+        unreleased = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[|\Z)", changelog, re.MULTILINE | re.DOTALL)
+        if not unreleased:
             return f"{package} has never been released, so CHANGELOG.md should collect entries under '## [Unreleased]' (docs/new-package.md)."
+        if not re.search(r"^- ", unreleased.group(1), re.MULTILINE):
+            return f"{package} has never been released, and its '## [Unreleased]' section has no entry. Say what the first release gives a consumer."
         return None
     if not validate_release.changelog_has_section(changelog, version):
         return f"{package} declares {version} in pyproject.toml with no '## [{version}]' section in CHANGELOG.md. Write the entry, or bump the version back (docs/release.md, step 3)."
@@ -80,8 +83,11 @@ def test_a_bump_that_forgot_the_changelog_is_drift():
 
 def test_a_package_awaiting_its_first_release_is_not_drift():
     """Its pyproject declares 0.1.0 while the changelog is still collecting under Unreleased."""
-    assert not changelog_disagreement("p", "0.1.0", "## [Unreleased]\n", released=False)
-    assert changelog_disagreement("p", "0.1.0", "# Changelog\n", released=False), "but an empty one is"
+    assert not changelog_disagreement("p", "0.1.0", "## [Unreleased]\n\n### Added\n\n- The package.\n", released=False)
+    assert changelog_disagreement("p", "0.1.0", "# Changelog\n", released=False), "but one with no section is"
+    assert changelog_disagreement("p", "0.1.0", "## [Unreleased]\n\n### Added\n", released=False), (
+        "and so is one with no entry"
+    )
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda path: path.name)
