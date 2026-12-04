@@ -1,6 +1,6 @@
 # Adding a new source package
 
-How to add a new dlt source package to this repo, from copying the template folder to registering the project on PyPI. You need this only when the supplier is new; a change to a package that already exists is covered by [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+How to add a new dlt source package to this repo, from copying the template folder to registering the project on PyPI. You need this only when no package's credentials open the API yet. Another API behind an existing package's login goes into that package (**Source package** in [`GLOSSARY-MAP.md`](../GLOSSARY-MAP.md)), and a change to a package that already exists is covered by [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 `packages/dlt-source-aquabyte/` is the template. There is no CI to write and no repository to create: the workspace globs `packages/*` and every CI job loops over it, so a new folder is picked up on the next push.
 

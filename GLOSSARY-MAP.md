@@ -17,7 +17,7 @@ This repository holds one context per source package, plus the shared language b
 These terms mean the same thing in every package.
 
 **Source package**:
-One installable distribution that reads one supplier's API. The unit of versioning and release.
+One installable distribution for the APIs one set of credentials opens. A supplier with two unrelated products has two; several APIs behind one login share one. The unit of versioning and release.
 _Avoid_: connector, integration, module
 
 **Source**:

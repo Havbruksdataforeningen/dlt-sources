@@ -1,6 +1,6 @@
 # dlt-sources
 
-A uv workspace of dlt source packages, one per supplier under `packages/`, each versioned and released on its own.
+A uv workspace of dlt source packages under `packages/`, each versioned and released on its own.
 
 ## Checks
 

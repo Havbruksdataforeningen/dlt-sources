@@ -49,7 +49,7 @@ Easy to forget:
 
 ## Adding a new source package
 
-A new supplier means a new package, and the recipe for one is its own document: [`docs/new-package.md`](docs/new-package.md).
+APIs that no package's credentials open yet mean a new package, and the recipe for one is its own document: [`docs/new-package.md`](docs/new-package.md).
 
 ## Pull requests
 
