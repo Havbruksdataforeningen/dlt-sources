@@ -115,7 +115,7 @@ def resource_signature(source: Any, resource_name: str) -> inspect.Signature:
     Reaching through `_pipe.gen` is dlt's private shape, so it is spelled out once here
     rather than in each test that needs a resource's declared arguments.
     """
-    return inspect.signature(cast(Callable, source.resources[resource_name]._pipe.gen))
+    return inspect.signature(cast("Callable", source.resources[resource_name]._pipe.gen))
 
 
 def calls_to(mock_client: Any, path: str) -> list[dict[str, Any]]:

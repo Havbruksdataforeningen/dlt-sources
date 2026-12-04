@@ -47,7 +47,8 @@ def test_metering_point_ids_keeps_only_those_points_and_what_they_feed(api_with_
 
     assert query(pipeline, "SELECT id FROM metering_points") == [(kept,)]
     assert query(pipeline, "SELECT DISTINCT metering_point_id FROM metering_values_hour") == [(kept,)]
-    assert api_with_fixtures.calls_to_point(kept) and not api_with_fixtures.calls_to_point(dropped)
+    assert api_with_fixtures.calls_to_point(kept)
+    assert not api_with_fixtures.calls_to_point(dropped)
 
 
 def test_the_dataset_is_always_named_and_dates_are_passed_as_given(api: FakeElhub):
@@ -118,6 +119,7 @@ def test_the_headers_elhub_requires_and_the_ones_a_caller_adds(api: FakeElhub):
     run(make_pipeline("test_points_headers_custom"), src, "metering_points")
 
     default, custom = api.calls(API_PATH)
-    assert default.headers["Accept"] == "application/json" and default.headers["User-Agent"]
+    assert default.headers["Accept"] == "application/json"
+    assert default.headers["User-Agent"]
     assert custom.headers["User-Agent"] == "acme-pipeline"
     assert custom.headers["X-Elhub-GLN"] == "7080000000000"

@@ -10,14 +10,18 @@ import time
 from collections.abc import Iterator, Sequence
 from datetime import datetime, timedelta
 from functools import partial
+from http import HTTPStatus
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import dlt
+from dlt.common.typing import TDataItems
+from dlt.sources import DltResource
 from dlt.sources.helpers.requests import Client
 from dlt.sources.helpers.rest_client.client import RESTClient
 from requests import HTTPError, Response
-from requests.exceptions import ChunkedEncodingError, ConnectionError, Timeout
+from requests.exceptions import ChunkedEncodingError, Timeout
+from requests.exceptions import ConnectionError as RequestsConnectionError
 
 from dlt_source_elhub.columns import METERING_POINT_COLUMNS, METERING_VALUES_HOUR_COLUMNS
 from dlt_source_elhub.maskinporten import MaskinportenAuth, MaskinportenCredentials
@@ -35,8 +39,8 @@ ALL_RETAINED_HISTORY = "2000-01-01T00:00:00+01:00"
 with everything it retains, 3 years and 41 days."""
 
 
-RETRIED = frozenset({429, *range(500, 600)})
-UNANSWERED = (ConnectionError, Timeout, ChunkedEncodingError)
+RETRIED = frozenset({HTTPStatus.TOO_MANY_REQUESTS, *range(500, 600)})
+UNANSWERED = (RequestsConnectionError, Timeout, ChunkedEncodingError)
 
 
 def _query(extra: dict[str, Any] | None = None, **named: Any) -> dict[str, Any]:
@@ -51,7 +55,7 @@ def _items(
 ) -> list[dict[str, Any]]:
     """An empty result is `204 No Content` with no body, not `[]`."""
     response = _get(client, path, {"dataset": DATASET, **params}, max_attempts, max_retry_delay)
-    if response.status_code == 204:
+    if response.status_code == HTTPStatus.NO_CONTENT:
         return []
     if not response.ok:
         raise HTTPError(f"{response.status_code} {response.reason} from Elhub: {response.text}", response=response)
@@ -62,7 +66,8 @@ def _items(
 def _get(client: RESTClient, path: str, params: dict[str, Any], max_attempts: int, max_retry_delay: float) -> Response:
     """A `429`, a `5xx` or no answer is asked anew, not re-sent, so each attempt carries a token renewed
     when due: Elhub's rate limit, or a request left hanging, can outlast one (specs/README.md). A `401` is
-    asked once more with a new token: one prepared before a laptop slept arrives expired."""
+    asked once more with a new token: one prepared before a laptop slept arrives expired.
+    """
     renewed = False
     for attempt in range(1, max_attempts):
         try:
@@ -70,14 +75,18 @@ def _get(client: RESTClient, path: str, params: dict[str, Any], max_attempts: in
         except UNANSWERED as error:
             logger.warning("Elhub did not answer (%s), asking again shortly", type(error).__name__)
         else:
-            if response.status_code == 401 and not renewed and isinstance(client.auth, MaskinportenAuth):
+            if (
+                response.status_code == HTTPStatus.UNAUTHORIZED
+                and not renewed
+                and isinstance(client.auth, MaskinportenAuth)
+            ):
                 logger.warning("Elhub refused the token (401), asking again with a new one")
                 client.auth.renew()
                 renewed = True
                 continue
             if response.status_code not in RETRIED:
                 return response
-            if response.status_code == 429:
+            if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
                 logger.warning("Elhub rate limit: 429, asking again shortly")
             else:
                 logger.warning("Elhub answered %d, asking again shortly", response.status_code)
@@ -130,7 +139,7 @@ def elhub_source(
     headers: dict[str, str] | None = None,
     request_max_attempts: int = 15,
     request_max_retry_delay: float = 30,
-):
+) -> tuple[DltResource, DltResource]:
     """Elhub Energy Data API dlt source; the two resources share one client and one token.
 
     Args:
@@ -139,6 +148,8 @@ def elhub_source(
             organisation; the source then reads that company. One source per company.
         initial_insert_date_time: Where an unseen metering point starts: values inserted at or
             after this instant. Default: everything Elhub retains.
+        base_url: The Energy Data API root.
+        scope: The Maskinporten scope to request; `elhub:enduser` for an end-user organisation.
         user_agent: Elhub answers 403 without one. Name yourself.
         headers: Added to every request, e.g. `X-Elhub-GLN` and `On-Behalf-Of` under another scope.
         request_max_attempts: Attempts per request before a `429`, a `5xx` or no answer is raised.
@@ -161,7 +172,7 @@ def elhub_source(
         start_date: str | None = None,
         end_date: str | None = None,
         params: dict[str, Any] | None = None,
-    ):
+    ) -> Iterator[TDataItems]:
         """Every metering point the token reads, from `GET /metering-points`.
 
         The API has no list endpoint: this is the dataset call without an id, which returns every
@@ -192,7 +203,7 @@ def elhub_source(
         end_date: str | None = None,
         insert_date_time: str | None = None,
         params: dict[str, Any] | None = None,
-    ):
+    ) -> Iterator[TDataItems]:
         """One row per value of one metering point, from `GET /metering-points/{id}`.
 
         Asks for values inserted since the point's own cursor: a first contact loads the whole

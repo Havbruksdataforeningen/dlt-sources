@@ -58,20 +58,34 @@ target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# S is ruff's port of bandit: hardcoded credentials, requests without a
-# timeout, disabled TLS verification — the risks of code that talks to a
-# supplier's API with credentials. Don't add bandit itself without a check it
-# catches that S does not.
-select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "S", "LOG", "G", "T20"]
-ignore = ["E501", "B008"]
+# Every rule ruff has, minus the few below. S is ruff's port of bandit, so do not add
+# bandit itself. A ruff release can bring new rules; uv.lock pins ruff, so they arrive
+# in the pull request that bumps it rather than in an unrelated one.
+select = ["ALL"]
+ignore = [
+    "COM812",           # conflicts with the formatter, which owns trailing commas
+    "E501",             # line length is the formatter's call
+    "CPY001",           # the licence lives in LICENSE and pyproject.toml, not in every file
+    "D1",               # a name that needs a docstring to be understood wants a better name
+    "D205",             # docstrings here are prose; a one-line summary would cut a sentence
+    "ANN401",           # an API payload is Any: the source passes it on, it does not model it
+    "EM", "TRY003",     # an exception's message is written where it is raised
+    "PLR0913", "PLR0917",  # a dlt source takes its configuration as arguments
+    "B008",             # dlt.config.value and dlt.secrets.value are calls in defaults by design
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-# Tests use assert (S101) — that is what a test is. They also query their own
-# local duckdb with f-string SQL (S608): table names cannot be bound as
-# parameters, and the interpolated values are test constants.
-"tests/**" = ["S101", "S608"]
-# A library logs on its named logger and never prints (T20); an example is a script, and prints.
-"examples/**" = ["T201"]
+# Tests use assert (S101) — that is what a test is. They query their own local duckdb
+# with f-string SQL (S608): table names cannot be bound, and the values are test
+# constants. Expected values are literals (PLR2004), fixtures are requested for their
+# effect and fakes match the signature they replace (ARG), a test may reach into what it
+# fakes (SLF001), and pyright checks the tests without annotations on every one (ANN).
+"tests/**" = ["S101", "S608", "PLR2004", "ARG", "SLF001", "ANN"]
+# An example is a script: it prints (T201), and it is not a package (INP001).
+"examples/**" = ["T201", "INP001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["dlt_source_elhub"]

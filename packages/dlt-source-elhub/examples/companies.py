@@ -15,7 +15,7 @@ failed: dict[str, Exception] = {}
 for company in COMPANIES:
     try:
         print(pipeline.run(elhub_source(consumer_org=company)))
-    except Exception as error:  # collected and raised below, with the company's name
+    except Exception as error:  # noqa: BLE001 — collected and raised below, with the company's name
         failed[company] = error
 
 if failed:

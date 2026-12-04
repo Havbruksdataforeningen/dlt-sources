@@ -57,16 +57,18 @@ def test_environment_names_are_literal() -> None:
 
 
 def test_publishes_with_the_pypa_action_only() -> None:
-    """uv publish makes no PEP 740 attestations and hides trusted-publishing failures."""
+    """Uv publish makes no PEP 740 attestations and hides trusted-publishing failures."""
     runs = " ".join(step.get("run", "") for step in _steps(RELEASE))
-    assert "uv publish" not in runs and "twine" not in runs
+    assert "uv publish" not in runs
+    assert "twine" not in runs
     publishers = [s["uses"] for s in _steps(RELEASE) if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")]
     assert len(publishers) == 2
 
 
 def test_release_builds_as_a_consumer_installs() -> None:
     builds = [s["run"] for s in _steps(RELEASE) if "uv build" in s.get("run", "")]
-    assert builds and all("--no-sources" in run for run in builds)
+    assert builds
+    assert all("--no-sources" in run for run in builds)
 
 
 def test_ci_tests_the_ends_of_the_supported_python_range() -> None:

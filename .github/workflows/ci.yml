@@ -161,8 +161,8 @@ jobs:
       - name: ruff
         run: |
           set -euo pipefail
-          uv run ruff format --check tests
-          uv run ruff check --output-format=github tests
+          uv run ruff format --check tests scripts
+          uv run ruff check --output-format=github tests scripts
       - name: pytest
         run: uv run pytest tests
 
