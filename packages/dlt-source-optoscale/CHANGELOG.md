@@ -6,7 +6,7 @@ All notable changes to `dlt-source-optoscale`, written for people using the pack
 
 ### Added
 
-- Initial release: a dlt source for the Optoscale External API v3, with a table for every kind of data the API serves per cage and per fish group: biomass estimates, weight distributions, lice, health, behaviour, environment and scene labels, with harvest and smolt reports and the registers of cages, sites, cameras and fish-group stays. What each table holds is in the [README](README.md#what-it-loads).
+- Initial release: a dlt source for the Optoscale External API v3, with a table for every kind of data the API serves per cage and per fish group: biomass estimates, weight distributions, lice, health, behaviour, environment and scene labels, with harvest and smolt reports and the registers of cages, sites, cameras and fish-group stays. Averages that can be calculated from what is loaded, such as the weekly lice counts, are left out. What each table holds is in the [README](README.md#what-it-loads).
 - Every table keeps its history (SCD2): Optoscale rewrites past values when a camera is moved or data is corrected, and a rewritten row gets a new version.
 - [Compatibility](README.md#compatibility) records which API version the package is built against. This release targets 3.6.0.
 - The package ships a PEP 561 `py.typed` marker, so your type checker reads its annotations instead of treating it as untyped.

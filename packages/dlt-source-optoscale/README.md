@@ -48,10 +48,8 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 | `locations` | site | whole |
 | `bioscopes` | camera, with where it has been | whole |
 | `cage_fish_groups` | stay of a fish group in a cage | whole |
-| `cage_biomass_daily_estimates`, `fish_group_biomass_daily_estimates` | day and daypart: weight, growth, condition factor | whole |
-| `fish_group_biomass_daily` | cage, day and daypart: the day's own measurement | whole |
-| `cage_lice_counts_daily`, `fish_group_lice_counts_daily` | day, count type and reporting type | whole |
-| `lice_counts_weekly` | cage and week | whole |
+| `cage_biomass_daily_estimates`, `fish_group_biomass_daily_estimates` | day: weight, growth, condition factor, from daytime measurements | whole |
+| `cage_lice_counts_daily`, `fish_group_lice_counts_daily` | day and reporting type: the day's own count | whole |
 | `cage_health`, `fish_group_health` | day: wounds and Laksvel scores | whole |
 | `cage_scene_labels`, `fish_group_scene_labels` | day and daypart: what the images showed | whole |
 | `cage_behavior_daily`, `fish_group_behavior_daily` | day: swim speed, respiration, tilt | whole |
@@ -65,11 +63,13 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 Four things worth knowing before your first query:
 
 - **A table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
-- **Lice counts come four times a day**, once per count type and reporting type. Filter on both.
+- **Lice counts come twice a day**, once per reporting type. Filter on it.
 - **A cage row carries the `fish_group_id` that was in the cage**, and null on the days the group arrived or left. The fish-group tables follow the group across cages instead, and have no rows on those days.
 - **`bioscopes` gets a version per camera in every run**, since it holds when the camera was last alive.
 
-Left out: the `laksvel` and `welfare` routes, which Optoscale has deprecated for `health`, and routes that answer the same records as one above.
+Left out: what can be calculated from the tables above, which is the rolling and the weekly averages of the lice counts; the `laksvel` and `welfare` routes, which Optoscale has deprecated for `health`; and routes that answer the same records as one above.
+
+dlt infers the column types, so a timestamp lands as a timestamp and a date as text. The one thing the package decides is that a decimal number is a `double` also on the day it arrives as `8`.
 
 ## Configuring a resource
 
@@ -78,21 +78,19 @@ Left out: the `laksvel` and `welfare` routes, which Optoscale has deprecated for
 | `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. |
 | `from_date`, `to_date` | On the hourly tables and the weight distributions. A window to read instead of the latest days, both days included. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
 | `lookback_days` | On the same tables. How far before the last day it has read a run starts, 13 or 29 when left out: one request. |
-| `daypart` | On `cage_biomass_daily_estimates`. `day`, `night` or `all`; Optoscale's default and advice is `day`. |
 | `request_max_attempts`, `request_max_retry_delay` | On the source. How a `429`, a `5xx` or no answer is retried. Optoscale says how long to wait, and the source waits that long, up to 15 minutes at a time. |
 
-Prefer one JSON column per record to a column per field? Add a map and reset the columns in your pipeline; the source does not need to know:
+Prefer one JSON column per record to a column per field? Add a map in your pipeline; the source does not need to know:
 
 ```python
 table = optoscale_source().resources["cage_health"]
 table.add_map(lambda row: {"cage_id": row["cage_id"], "day": row["day"], "payload": row})
-table.apply_hints(columns={})
 table.apply_hints(columns={"payload": {"data_type": "json"}})
 ```
 
 ## Run time
 
-A run makes about 15 requests per cage with data and as many per fish group, and Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
+A run makes about a dozen requests per cage with data and as many per fish group, and Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
 
 ## Compatibility
 
