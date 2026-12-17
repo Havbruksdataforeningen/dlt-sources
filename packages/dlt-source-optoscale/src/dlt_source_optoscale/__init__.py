@@ -2,7 +2,7 @@
 
 from importlib.metadata import version
 
-from dlt_source_optoscale.optoscale import NoCagesError, optoscale_source
+from dlt_source_optoscale.optoscale import optoscale_source
 
 __version__ = version("dlt-source-optoscale")
-__all__ = ["NoCagesError", "optoscale_source"]
+__all__ = ["optoscale_source"]

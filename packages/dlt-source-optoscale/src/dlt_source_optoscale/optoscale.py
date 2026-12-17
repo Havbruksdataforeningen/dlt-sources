@@ -7,23 +7,19 @@ Endpoints, params and record shapes: https://api.optoscale.no/external-api/docs,
 reads and the days each has data for, and every other request follows from it: nothing is asked for a cage
 without a licence, and no start date has to be configured.
 
-Optoscale rewrites the past when a camera is moved or data is corrected, so every table is SCD2:
-
-- A *whole series* is read from its first day in every run, and merged on its cage or fish group. A changed
-  day gets a new version, and a day Optoscale has taken away is closed.
-- A *windowed series* is too many requests for that. It re-reads its latest days and is merged on the day,
-  so a changed day gets a new version, and a day taken away stays open.
+Optoscale rewrites the past when a camera is moved or data is corrected, so every table is SCD2. A series
+is read from its first day in every run and merged on its cage or fish group: a changed day gets a new
+version, and a day Optoscale has taken away is closed. A series with a `key` takes too many requests for
+that. It re-reads its latest days and is merged on the key, so a day taken away stays open.
 """
 
-import logging
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator
 from datetime import date, timedelta
 from functools import cache
-from typing import Any
+from typing import Any, NamedTuple
 
 import dlt
-from dlt.common.schema.typing import TScd2StrategyDict, TTableSchemaColumns
+from dlt.common.schema.typing import TScd2StrategyDict, TSimpleRegex
 from dlt.common.typing import TDataItems
 from dlt.sources import DltResource
 from dlt.sources.helpers.requests import Client
@@ -31,211 +27,69 @@ from dlt.sources.helpers.rest_client.auth import HttpBasicAuth
 from dlt.sources.helpers.rest_client.client import RESTClient
 from requests import HTTPError
 
-from dlt_source_optoscale import columns
-
-logger = logging.getLogger(__name__)
-
 SCD2: TScd2StrategyDict = {"disposition": "merge", "strategy": "scd2"}
+ROUTES = {"cage": "cages", "fish_group": "fish-groups"}
 
-CAGE = "cage"
-FISH_GROUP = "fish_group"
-ROUTES = {CAGE: "cages", FISH_GROUP: "fish-groups"}
+DECIMALS = """
+    temperature growth weight_estimated weight confidence_weight relative_growth_index specific_growth_rate
+    condition_factor coefficient_variation adult_female mobile caligus_elongatus min_depth max_depth average_depth
+    roll_last pitch_last depth_last bleeding_loss gutting_waste starvation_loss harvested_weight round_weight
+    starvation_weight living_weight cv gutting_waste_percentage superior_harvested_weight downgraded_harvested_weight
+    superior_share_percentage estimated_downgrade_percentage estimated_wound_downgrade_percentage
+    estimated_maturity_downgrade_percentage estimated_spine_deformity_downgrade_percentage
+""".split()  # noqa: SIM905 — a list literal is a line per name
+"""The only types dlt is not left to infer. JSON has one number type, and dlt types a column by the first
+value it sees: after a weight of `8`, every `8.2` would land in a second column."""
 
-DAYS_PER_REQUEST = 365
-"""The most the daily routes that document a limit answer."""
-HOURLY_DAYS_PER_REQUEST = 14
-"""The most an hourly route answers."""
-WEIGHT_DISTRIBUTION_DAYS_PER_REQUEST = 30
-"""The most Optoscale recommends for the histograms."""
 
-LICE_VARIANTS = tuple(
+class _Series(NamedTuple):
+    """One measurement route of a cage and a fish group."""
+
+    name: str
+    path: str
+    module: str  # its name in `available-data`
+    records: str = "data"  # the key of the response that holds the records
+    variants: tuple[dict[str, str], ...] = ({},)  # the query params of each request a window takes
+    tag: bool = False  # the API leaves the variant on the envelope, so each record gets it added
+    key: tuple[str, ...] = ()  # what identifies a record of one owner, for a series that re-reads its latest days
+    days_per_request: int = 365  # the widest window of each route is in specs/README.md
+    owners: tuple[str, ...] = tuple(ROUTES)
+
+
+LICE = tuple(
     {"count_type": count_type, "reporting_type": reporting_type}
     for count_type in ("automatic", "estimated")
     for reporting_type in ("standard", "reporting")
 )
 DAYPARTS = ({"daypart": "day"}, {"daypart": "night"})
+DAILY, HOURLY = ({"granularity": "daily"},), ({"granularity": "hourly"},)
 
-Days = tuple[date, date]
-"""A first and a last day, both included, as the API counts them."""
-
-
-class NoCagesError(RuntimeError):
-    """The key reads no cages. Loading that would close every row of every register."""
-
-
-@dataclass(frozen=True)
-class _Series:
-    """One measurement route of a cage or a fish group."""
-
-    owner: str
-    name: str
-    path: str
-    module: str
-    """Its name in `available-data`."""
-    records: str
-    """The key of the response that holds the records."""
-    columns: TTableSchemaColumns
-    variants: Sequence[dict[str, str]] = ({},)
-    """The query params of each request a window takes."""
-    tag: bool = False
-    """Whether a record needs the variant added, because the API leaves it on the envelope."""
-    days_per_request: int = DAYS_PER_REQUEST
-
-    @property
-    def table(self) -> str:
-        return f"{self.owner}_{self.name}"
-
-    @property
-    def owner_id(self) -> str:
-        return f"{self.owner}_id"
-
-
-WHOLE_SERIES = (
+SERIES = (
+    _Series("biomass_daily_estimates", "biomass/daily-estimates", "biomass", "estimates_data", owners=("fish_group",)),
+    _Series("biomass_daily", "biomass/daily", "biomass", "biomass_data", owners=("fish_group",)),
+    _Series("lice_counts_daily", "lice-counts/daily", "lice", "lice_data", LICE),
+    _Series("health", "health", "health"),
+    _Series("scene_labels", "scene-labels", "scene_labels", variants=DAYPARTS, tag=True),
+    _Series("behavior_daily", "behavior", "behavior", variants=DAILY),
+    _Series("environment_daily", "environment", "environment", variants=DAILY),
+    _Series("behavior_hourly", "behavior", "behavior", variants=HOURLY, key=("timestamp",), days_per_request=14),
     _Series(
-        FISH_GROUP,
-        "biomass_daily_estimates",
-        "biomass/daily-estimates",
-        "biomass",
-        "estimates_data",
-        columns.FISH_GROUP_BIOMASS_DAILY_ESTIMATES_COLUMNS,
+        "environment_hourly", "environment", "environment", variants=HOURLY, key=("timestamp",), days_per_request=14
     ),
     _Series(
-        FISH_GROUP,
-        "biomass_daily",
-        "biomass/daily",
-        "biomass",
-        "biomass_data",
-        columns.FISH_GROUP_BIOMASS_DAILY_COLUMNS,
-    ),
-    _Series(
-        CAGE,
-        "lice_counts_daily",
-        "lice-counts/daily",
-        "lice",
-        "lice_data",
-        columns.CAGE_LICE_COUNTS_DAILY_COLUMNS,
-        LICE_VARIANTS,
-    ),
-    _Series(
-        FISH_GROUP,
-        "lice_counts_daily",
-        "lice-counts/daily",
-        "lice",
-        "lice_data",
-        columns.FISH_GROUP_LICE_COUNTS_DAILY_COLUMNS,
-        LICE_VARIANTS,
-    ),
-    _Series(CAGE, "health", "health", "health", "data", columns.CAGE_HEALTH_COLUMNS),
-    _Series(FISH_GROUP, "health", "health", "health", "data", columns.FISH_GROUP_HEALTH_COLUMNS),
-    _Series(
-        CAGE,
-        "scene_labels",
-        "scene-labels",
-        "scene_labels",
-        "data",
-        columns.CAGE_SCENE_LABELS_COLUMNS,
-        DAYPARTS,
-        tag=True,
-    ),
-    _Series(
-        FISH_GROUP,
-        "scene_labels",
-        "scene-labels",
-        "scene_labels",
-        "data",
-        columns.FISH_GROUP_SCENE_LABELS_COLUMNS,
-        DAYPARTS,
-        tag=True,
-    ),
-    *(
-        _Series(owner, f"{route}_daily", route, route, "data", hints, ({"granularity": "daily"},))
-        for route in ("behavior", "environment")
-        for owner, hints in (
-            (CAGE, columns.CAGE_TIMESTAMP_COLUMNS),
-            (FISH_GROUP, columns.FISH_GROUP_TIMESTAMP_COLUMNS),
-        )
+        "weight_distributions",
+        "weight-distributions",
+        "weight_distribution",
+        "weight_distribution_data",
+        key=("day", "daypart_tag"),
+        days_per_request=30,
     ),
 )
-
-WINDOWED_SERIES = (
-    *(
-        _Series(
-            owner,
-            f"{route}_hourly",
-            route,
-            route,
-            "data",
-            hints,
-            ({"granularity": "hourly"},),
-            days_per_request=HOURLY_DAYS_PER_REQUEST,
-        )
-        for route in ("behavior", "environment")
-        for owner, hints in (
-            (CAGE, columns.CAGE_TIMESTAMP_COLUMNS),
-            (FISH_GROUP, columns.FISH_GROUP_TIMESTAMP_COLUMNS),
-        )
-    ),
-    *(
-        _Series(
-            owner,
-            "weight_distributions",
-            "weight-distributions",
-            "weight_distribution",
-            "weight_distribution_data",
-            hints,
-            days_per_request=WEIGHT_DISTRIBUTION_DAYS_PER_REQUEST,
-        )
-        for owner, hints in (
-            (CAGE, columns.CAGE_WEIGHT_DISTRIBUTION_COLUMNS),
-            (FISH_GROUP, columns.FISH_GROUP_WEIGHT_DISTRIBUTION_COLUMNS),
-        )
-    ),
-)
-
-
-def _key(hints: TTableSchemaColumns) -> list[str]:
-    return [name for name, hint in hints.items() if hint.get("nullable") is False]
-
-
-def _requests(days: Days, days_per_request: int) -> Iterator[dict[str, str]]:
-    """The `from_date` and `to_date` of each request that covers `days`, oldest first."""
-    start, end = days
-    while start <= end:
-        last = min(start + timedelta(days=days_per_request - 1), end)
-        yield {"from_date": start.isoformat(), "to_date": last.isoformat()}
-        start = last + timedelta(days=1)
 
 
 def _iso_week(day: date) -> str:
     year, week, _ = day.isocalendar()
     return f"{year}-W{week:02}"
-
-
-def _records(payload: Any, key: str | None, path: str) -> list[dict[str, Any]]:
-    """The records of a response: under `key`, or without one the response's only list.
-
-    The second is for a route whose response the API does not document.
-    """
-    if key is None:
-        lists = [payload] if isinstance(payload, list) else [v for v in payload.values() if isinstance(v, list)]
-        if len(lists) == 1:
-            return lists[0]
-    elif key in payload:
-        return payload[key]
-    found = sorted(payload) if isinstance(payload, dict) else type(payload).__name__
-    raise ValueError(f"{path}: no {key or 'single list'} in the response, which holds {found}")
-
-
-def _first_day_to_read(stored: dict[str, str] | None, available: Days, lookback_days: int) -> date:
-    """Where a windowed series resumes: `lookback_days` before the last day it has read.
-
-    A first contact starts at the first available day, and so does a series that turns out to have older days
-    than it had, as when a licence is extended backwards.
-    """
-    first, last = available
-    if stored is None or first < date.fromisoformat(stored["from"]):
-        return first
-    return max(first, min(date.fromisoformat(stored["to"]), last) - timedelta(days=lookback_days))
 
 
 @dlt.source(max_table_nesting=0)
@@ -259,6 +113,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         request_max_retry_delay: Longest wait between attempts, in seconds. A `429` says how long to
             wait in `Retry-After`; a delay shorter than that asks again too early.
     """
+    dlt.current.source_schema().update_preferred_types({TSimpleRegex(name): "double" for name in DECIMALS})
     client = RESTClient(
         base_url=base_url,
         auth=HttpBasicAuth(str(api_user_id), api_password),
@@ -279,76 +134,74 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         return response.json()
 
     @cache
-    def availability() -> dict[str, Any]:
-        answer = get("access-control/available-data", {"from_date": initial_date, "include_fish_groups": "true"})
-        if not any(location["cages"] for location in answer["locations"]):
-            raise NoCagesError("Optoscale's available-data names no cages: has the key lost its access?")
-        return answer
+    def sites() -> list[dict[str, Any]]:
+        params = {"from_date": initial_date, "include_fish_groups": "true"}
+        return get("access-control/available-data", params)["locations"]
 
     @cache
-    def available_days(owner: str, module: str) -> dict[int, Days]:
+    def available_days(owner: str, module: str) -> dict[int, tuple[date, date]]:
         """First and last day with data, per cage or fish group that has any. A fish group's stays are joined."""
-        days: dict[int, Days] = {}
-        for location in availability()["locations"]:
-            for cage in location["cages"]:
-                for one in [cage] if owner == CAGE else cage.get("fish_groups", []):
+        days: dict[int, tuple[date, date]] = {}
+        for site in sites():
+            for cage in site["cages"]:
+                for one in [cage] if owner == "cage" else cage.get("fish_groups", []):
                     for span in one["available_data"][module]["query_ranges"]:
                         first, last = date.fromisoformat(span["from_date"]), date.fromisoformat(span["to_date"])
                         known = days.get(one[f"{owner}_id"], (first, last))
                         days[one[f"{owner}_id"]] = (min(first, known[0]), max(last, known[1]))
         return days
 
-    def read(series: _Series, owner_id: int, days: Days) -> Iterator[TDataItems]:
-        path = f"{ROUTES[series.owner]}/{owner_id}/{series.path}"
-        for window in _requests(days, series.days_per_request):
+    def read(owner: str, series: _Series, owner_id: int, first: date, last: date) -> Iterator[TDataItems]:
+        path = f"{ROUTES[owner]}/{owner_id}/{series.path}"
+        while first <= last:
+            to = min(first + timedelta(days=series.days_per_request - 1), last)
             for variant in series.variants:
-                records = _records(get(path, {**window, **variant}), series.records, path)
+                answer = get(path, {"from_date": first.isoformat(), "to_date": to.isoformat(), **variant})
                 tags = variant if series.tag else {}
-                yield [{series.owner_id: owner_id, **record, **tags} for record in records]
+                yield [{f"{owner}_id": owner_id, **record, **tags} for record in answer[series.records]]
+            first = to + timedelta(days=1)
 
-    def whole(series: _Series) -> DltResource:
-        def rows() -> Iterator[TDataItems]:
-            for owner_id, days in available_days(series.owner, series.module).items():
-                yield from read(series, owner_id, days)
+    def measurements(owner: str, series: _Series) -> DltResource:
+        def whole() -> Iterator[TDataItems]:
+            for owner_id, (first, last) in available_days(owner, series.module).items():
+                yield from read(owner, series, owner_id, first, last)
 
-        return dlt.resource(
-            rows, name=series.table, write_disposition=SCD2, merge_key=series.owner_id, columns=series.columns
-        )
-
-    def windowed(series: _Series) -> DltResource:
-        def rows(
+        def latest(
             from_date: str | None = None,
             to_date: str | None = None,
             lookback_days: int = series.days_per_request - 1,
         ) -> Iterator[TDataItems]:
-            stored = dlt.current.resource_state().setdefault("days_read", {})
-            for owner_id, available in available_days(series.owner, series.module).items():
+            days_read = dlt.current.resource_state().setdefault("days_read", {})
+            for owner_id, (first, last) in available_days(owner, series.module).items():
                 if from_date or to_date:
-                    first = max(available[0], date.fromisoformat(from_date)) if from_date else available[0]
-                    last = min(available[1], date.fromisoformat(to_date)) if to_date else available[1]
-                    yield from read(series, owner_id, (first, last))
+                    start = max(first, date.fromisoformat(from_date)) if from_date else first
+                    end = min(last, date.fromisoformat(to_date)) if to_date else last
+                    yield from read(owner, series, owner_id, start, end)
                     continue
-                first = _first_day_to_read(stored.get(str(owner_id)), available, lookback_days)
-                yield from read(series, owner_id, (first, available[1]))
-                stored[str(owner_id)] = {"from": available[0].isoformat(), "to": available[1].isoformat()}
+                # A first contact reads every day, and so does a first day that has moved backwards.
+                start, stored = first, days_read.get(str(owner_id))
+                if stored and first >= date.fromisoformat(stored["from"]):
+                    start = max(first, min(date.fromisoformat(stored["to"]), last) - timedelta(days=lookback_days))
+                yield from read(owner, series, owner_id, start, last)
+                days_read[str(owner_id)] = {"from": first.isoformat(), "to": last.isoformat()}
 
         return dlt.resource(
-            rows,
-            name=series.table,
+            latest if series.key else whole,
+            name=f"{owner}_{series.name}",
             write_disposition=SCD2,
-            merge_key=_key(series.columns),
-            columns=series.columns,
+            merge_key=[f"{owner}_id", *series.key],
         )
 
-    def register(listing: str, records: str, record_id: str) -> Callable[[], Iterator[TDataItems]]:
+    def register(listing: str, record_id: str = "id") -> DltResource:
         """Every record of a list route, with what its own route adds."""
 
         def rows() -> Iterator[TDataItems]:
-            for listed in get(listing)[records]:
+            for listed in get(listing)[listing]:
                 detail = get(f"{listing}/{listed[record_id]}")
+                # The access level is the key's, not the record's.
                 yield {**listed, **{k: v for k, v in detail.items() if k not in {"accessLevel", "access_level"}}}
 
-        return rows
+        return dlt.resource(rows, name=listing, write_disposition=SCD2)
 
     @dlt.resource(write_disposition="replace")
     def access_info() -> Iterator[TDataItems]:
@@ -358,89 +211,68 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
     @dlt.resource(write_disposition="replace")
     def available_data() -> Iterator[TDataItems]:
         """One row per cage from `GET /access-control/available-data`: its days with data, per kind of data."""
-        for location in availability()["locations"]:
-            site = {key: value for key, value in location.items() if key not in {"cages", "name"}}
-            yield [{**site, "location_name": location["name"], **cage} for cage in location["cages"]]
+        for site in sites():
+            location = {key: value for key, value in site.items() if key not in {"cages", "name"}}
+            yield [{**location, "location_name": site["name"], **cage} for cage in site["cages"]]
 
-    @dlt.resource(write_disposition=SCD2, columns=columns.CAGE_COLUMNS)
-    def cages() -> Iterator[TDataItems]:
-        """Every cage, from `GET /cages` and `GET /cages/{id}`."""
-        availability()
-        yield from register("cages", "cages", "id")()
-
-    locations = dlt.resource(
-        register("locations", "locations", "id"),
-        name="locations",
-        write_disposition=SCD2,
-        columns=columns.LOCATION_COLUMNS,
-    )
-    bioscopes = dlt.resource(
-        register("bioscopes", "bioscopes", "bioscope_id"),
-        name="bioscopes",
-        write_disposition=SCD2,
-        columns=columns.BIOSCOPE_COLUMNS,
-    )
-
-    @dlt.resource(write_disposition=SCD2, merge_key="cage_id", columns=columns.CAGE_FISH_GROUP_COLUMNS)
+    @dlt.resource(write_disposition=SCD2, merge_key="cage_id")
     def cage_fish_groups() -> Iterator[TDataItems]:
         """Every stay of a fish group in a cage, from `GET /cages/{id}/fish-groups`."""
-        for location in availability()["locations"]:
-            for cage in location["cages"]:
-                path = f"cages/{cage['cage_id']}/fish-groups"
-                yield [{"cage_id": cage["cage_id"], **stay} for stay in _records(get(path), None, path)]
+        for site in sites():
+            for cage in site["cages"]:
+                stays = get(f"cages/{cage['cage_id']}/fish-groups")
+                if isinstance(stays, dict):  # the spec gives no shape: a list, or an envelope around one
+                    (stays,) = (value for value in stays.values() if isinstance(value, list))
+                yield [{"cage_id": cage["cage_id"], **stay} for stay in stays]
 
-    @dlt.resource(write_disposition=SCD2, merge_key="cage_id", columns=columns.CAGE_BIOMASS_DAILY_ESTIMATES_COLUMNS)
-    def cage_biomass_daily_estimates(daypart: str | None = None) -> Iterator[TDataItems]:
+    @dlt.resource(write_disposition=SCD2, merge_key="cage_id")
+    def cage_biomass_daily_estimates() -> Iterator[TDataItems]:
         """Daily biomass estimates from `GET /cages/{cage_id}/biomass/daily-estimates/sync`.
 
         Asked without `since`, the route answers a cage's whole history in one response.
         """
-        for cage_id in available_days(CAGE, "biomass"):
-            path = f"cages/{cage_id}/biomass/daily-estimates/sync"
-            yield _records(get(path, {"daypart": daypart} if daypart else None), "estimates_data", path)
+        for cage_id in available_days("cage", "biomass"):
+            yield get(f"cages/{cage_id}/biomass/daily-estimates/sync")["estimates_data"]
 
-    @dlt.resource(
-        write_disposition=SCD2, merge_key=["location_id", "cage_id"], columns=columns.LICE_COUNTS_WEEKLY_COLUMNS
-    )
+    @dlt.resource(write_disposition=SCD2, merge_key=["location_id", "cage_id"])
     def lice_counts_weekly() -> Iterator[TDataItems]:
         """Weekly lice counts of every cage at a site, from `GET /locations/{location_id}/lice-counts/weekly`."""
-        days = available_days(CAGE, "lice")
-        for location in availability()["locations"]:
-            spans = [days[cage["cage_id"]] for cage in location["cages"] if cage["cage_id"] in days]
+        days = available_days("cage", "lice")
+        for site in sites():
+            spans = [days[cage["cage_id"]] for cage in site["cages"] if cage["cage_id"] in days]
             if not spans:
                 continue
-            location_id = location["location_id"]
+            location_id = site["location_id"]
             first, last = min(span[0] for span in spans), max(span[1] for span in spans)
             weeks = {"from_week": _iso_week(first), "to_week": _iso_week(last + timedelta(weeks=1))}
             for cage in get(f"locations/{location_id}/lice-counts/weekly", weeks)["cages"]:
                 yield [{"location_id": location_id, "cage_id": cage["cage_id"], **one} for one in cage["lice_data"]]
 
-    @dlt.resource(write_disposition=SCD2, merge_key="location_id", columns=columns.HARVEST_REPORT_COLUMNS)
+    @dlt.resource(write_disposition=SCD2, merge_key="location_id")
     def harvest_reports() -> Iterator[TDataItems]:
         """Every harvest report of a site, from `GET /locations/{location_id}/harvest-report`."""
-        for location in availability()["locations"]:
-            location_id = location["location_id"]
+        for site in sites():
+            location_id = site["location_id"]
             for one in get(f"locations/{location_id}/harvest-report")["cages"]:
                 ids = {"location_id": location_id, "cage_id": one["cage"]["id"]}
                 yield [{**ids, **report} for report in one["harvest_data"]]
 
-    @dlt.resource(write_disposition=SCD2, merge_key="cage_id", columns=columns.SMOLT_REPORT_COLUMNS)
+    @dlt.resource(write_disposition=SCD2, merge_key="cage_id")
     def smolt_reports() -> Iterator[TDataItems]:
         """Every smolt report of a cage, from `GET /cages/{cage_id}/smolt-reports` and each report's own route."""
-        for cage_id in available_days(CAGE, "smolt_reports"):
+        for cage_id in available_days("cage", "smolt_reports"):
             path = f"cages/{cage_id}/smolt-reports"
             yield [get(f"{path}/{listed['id']}")["report"] for listed in get(path)["reports"]]
 
     return (
         access_info,
         available_data,
-        cages,
-        locations,
-        bioscopes,
+        register("cages"),
+        register("locations"),
+        register("bioscopes", "bioscope_id"),
         cage_fish_groups,
         cage_biomass_daily_estimates,
-        *(whole(series) for series in WHOLE_SERIES),
-        *(windowed(series) for series in WINDOWED_SERIES),
+        *(measurements(owner, series) for series in SERIES for owner in series.owners),
         lice_counts_weekly,
         harvest_reports,
         smolt_reports,

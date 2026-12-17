@@ -37,10 +37,9 @@ def test_the_commented_settings_reach_their_resources(api: FakeOptoscale, tmp_pa
     api.first = api.first.replace(month=10)
     with dlt_project(tmp_path, monkeypatch):
         loaded = optoscale_source()
-        run(make_pipeline("commented"), loaded, "cage_behavior_hourly", "cage_biomass_daily_estimates")
+        run(make_pipeline("commented"), loaded, "cage_behavior_hourly")
     windows = api.windows("cages/1/behavior")
     assert (windows[0][0], windows[-1][1]) == ("2026-11-01", "2026-11-30")
-    assert api.calls("cages/1/biomass/daily-estimates/sync")[0].params == {"daypart": "day"}
 
 
 def test_the_readme_shows_the_packaged_secrets():

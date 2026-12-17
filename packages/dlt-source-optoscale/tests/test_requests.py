@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.conftest import PASSWORD, FakeOptoscale, make_pipeline, run, source
+from tests.conftest import PASSWORD, FakeOptoscale, make_pipeline, open_rows, run, source
 
 
 def test_the_rate_limit_is_waited_out_for_as_long_as_the_api_says(api: FakeOptoscale):
@@ -25,7 +25,10 @@ def test_a_numeric_user_id_from_the_environment_is_used_as_text(api: FakeOptosca
     run(make_pipeline("from_env"), optoscale_source(), "access_info")
 
 
-def test_a_response_without_its_records_fails_and_names_what_it_held(api: FakeOptoscale):
-    api._stays = lambda cage, params: {"message": "moved"}  # type: ignore[method-assign,assignment]
-    with pytest.raises(Exception, match=r"cages/1/fish-groups: no single list in the response"):
-        run(make_pipeline("no_records"), source(), "cage_fish_groups")
+def test_stays_are_read_from_a_list_or_from_an_envelope_around_one(api: FakeOptoscale):
+    """The spec does not say which `GET /cages/{id}/fish-groups` answers."""
+    stays = api._stays
+    api._stays = lambda cage, params: {"cage_id": cage, "fish_groups": stays(cage, params)}  # type: ignore[method-assign,assignment]
+    pipeline = make_pipeline("envelope")
+    run(pipeline, source(), "cage_fish_groups")
+    assert open_rows(pipeline, "cage_fish_groups", "cage_id", "fish_group_id") == [(1, 7)]

@@ -1,12 +1,9 @@
-"""The source against `specs/openapi.json`: its routes, its column hints, and what the spec leaves out."""
+"""The source against `specs/openapi.json`: its routes, its decimals, and what the spec leaves out."""
 
-import pytest
+import re
 
-from dlt_source_optoscale.optoscale import CAGE, WHOLE_SERIES, WINDOWED_SERIES
-from tests.conftest import PREFIX, SPEC, UNDOCUMENTED, resolve, source
-
-SERIES = [*WHOLE_SERIES, *WINDOWED_SERIES]
-DLT_TYPES = {"number": {"bigint", "double"}, "string": {"text"}, "boolean": {"bool"}}
+from dlt_source_optoscale.optoscale import DECIMALS, SERIES
+from tests.conftest import PREFIX, SPEC, UNDOCUMENTED
 
 NOT_LOADED = {
     "cages/{cage_id}/laksvel/daily": "deprecated for /health",
@@ -34,24 +31,37 @@ LOADED = {
     "bioscopes",
     "bioscopes/{bioscope_id}",
 }
-RECORDS = {
-    "cages": ("CageDto", "CageWithAccessLevelDto"),
-    "locations": ("LocationDto", "LocationResponseDto"),
-    "bioscopes": ("BioscopeResponseDto",),
-    "cage_biomass_daily_estimates": ("EstimateDataDto",),
-    "lice_counts_weekly": ("DailyLiceDataDto",),
-    "harvest_reports": ("HarvestDataDto",),
-    "smolt_reports": ("SmoltReportDetailDataDto",),
-}
-
-
-def _path(series) -> str:
-    return f"cages/{{cage_id}}/{series.path}" if series.owner == CAGE else f"fish-groups/{{fishGroupId}}/{series.path}"
+RECORDS = (
+    "CageDto",
+    "CageWithAccessLevelDto",
+    "LocationDto",
+    "LocationResponseDto",
+    "BioscopeResponseDto",
+    "EstimateDataDto",
+    "FishGroupEstimateDataDto",
+    "BiomassDataDto",
+    "DailyLiceDataDto",
+    "FishGroupLiceDataDto",
+    "HealthDayDataPointDto",
+    "FishGroupHealthDayDto",
+    "SceneLabelsDataPointDto",
+    "FishGroupSceneLabelPointDto",
+    "BehaviorDataPointDto",
+    "EnvironmentDataPointDto",
+    "WeightDistributionDayDto",
+    "FishGroupWeightDistributionDayDto",
+    "HarvestDataDto",
+    "SmoltReportDetailDataDto",
+)
+"""The spec's name for a row of each table."""
+WHOLE_NUMBER = re.compile(r"(^|_)(id|count|num|number)(_|$)")
 
 
 def test_every_route_is_loaded_or_left_out_for_a_reason():
     routes = {path.removeprefix(PREFIX) for path, methods in SPEC["paths"].items() if "get" in methods}
-    assert routes == LOADED | {_path(series) for series in SERIES} | set(NOT_LOADED)
+    owner_in_path = {"cage": "cages/{cage_id}", "fish_group": "fish-groups/{fishGroupId}"}
+    series = {f"{owner_in_path[owner]}/{one.path}" for one in SERIES for owner in one.owners}
+    assert routes == LOADED | series | set(NOT_LOADED)
 
 
 def test_the_undocumented_routes_still_are():
@@ -64,36 +74,14 @@ def test_the_undocumented_routes_still_are():
     assert without == UNDOCUMENTED
 
 
-def _record_properties(table: str) -> dict:
-    if table in RECORDS:
-        return {k: v for name in RECORDS[table] for k, v in SPEC["components"]["schemas"][name]["properties"].items()}
-    (series,) = [one for one in SERIES if one.table == table]
-    path = _path(series) if _path(series) not in UNDOCUMENTED else f"cages/{{cage_id}}/{series.path}"
-    body = SPEC["paths"][f"{PREFIX}{path}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
-    return resolve(resolve(body)["properties"][series.records]["items"])["properties"]
-
-
-@pytest.mark.parametrize("table", [*RECORDS, *(series.table for series in SERIES)])
-def test_column_hints_match_the_spec(table: str):
-    """Every hint is on a field the API sends or an id the source adds, and no top-level number is missed."""
-    added = {"cage_id", "fish_group_id", "location_id", "daypart"}
-    declared = _record_properties(table)
-    hinted = {
-        name: column["data_type"]
-        for name, column in source().resources[table].compute_table_schema()["columns"].items()
-        if "data_type" in column and not name.startswith("_dlt")
+def test_every_number_of_a_row_is_a_decimal_or_named_as_a_whole_number():
+    """A decimal dlt is left to infer lands in two columns. A new number in the spec has to be placed."""
+    numbers = {
+        name
+        for record in RECORDS
+        for name, declared in SPEC["components"]["schemas"][record]["properties"].items()
+        if declared.get("type") == "number"
     }
-    assert set(hinted) <= set(declared) | added
-
-    for name, data_type in hinted.items():
-        if name in declared:
-            assert data_type in DLT_TYPES[declared[name]["type"]], name
-    numbers = {name for name, one in declared.items() if one.get("type") == "number"}
-    if _is_borrowed(table):
-        numbers -= added
-    assert numbers <= set(hinted), f"{table}: no type for {numbers - set(hinted)}"
-
-
-def _is_borrowed(table: str) -> bool:
-    """A fish group's behaviour and environment are checked against the cage's records, which carry both ids."""
-    return any(one.table == table and _path(one) in UNDOCUMENTED for one in SERIES)
+    assert set(DECIMALS) <= numbers
+    unplaced = {name for name in numbers - set(DECIMALS) if not WHOLE_NUMBER.search(name)}
+    assert not unplaced
