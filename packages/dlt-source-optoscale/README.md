@@ -1,0 +1,111 @@
+# dlt-source-optoscale
+
+[![PyPI](https://img.shields.io/pypi/v/dlt-source-optoscale.svg)](https://pypi.org/project/dlt-source-optoscale/)
+
+A [dlt](https://dlthub.com/) source for the [Optoscale External API](https://api.optoscale.no/external-api/docs): what Optoscale's cameras measure in your cages, into any dlt destination.
+
+**Records land as the API returns them** — nothing renamed, nested values as JSON, no invented child tables. The only thing added is an id the API leaves on the envelope: the cage, the fish group, the site, or the daypart of a scene label. Reshaping belongs in your transform layer, where you can change it without waiting for a release.
+
+The package handles the login, the rate limit, the window each route answers, and which cages and fish groups have data for which days. It depends on dlt alone, and only ever reads.
+
+## How to start
+
+You need an API user ID, which is a number, and a password. Both come from Optoscale, who also call the password an access key.
+
+```bash
+uv add dlt-source-optoscale "dlt[duckdb]"   # any dlt destination works; DuckDB is the one below
+```
+
+`.dlt/secrets.toml`, beside your script:
+
+```toml
+[sources.optoscale]
+api_user_id = "12345"
+api_password = "your-api-password-here"
+```
+
+Then one script, [`daily_load.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/daily_load.py), on a timer:
+
+```python
+import dlt
+from dlt_source_optoscale import optoscale_source
+
+pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
+pipeline.run(optoscale_source())
+```
+
+The first run loads everything there is. No start date is needed: the API says where each cage's data begins.
+
+## What it loads
+
+Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/merge-loading#scd2-strategy): Optoscale rewrites past values when a camera is moved or data is corrected, and a changed row then gets a new version beside the old one. **The current rows are the ones where `_dlt_valid_to` is null.**
+
+| Table | One row per | Read each run |
+|---|---|---|
+| `access_info` | key: what it may read. Replaced | whole |
+| `available_data` | cage: the days it has data for, per kind of data. Replaced | whole |
+| `cages` | cage | whole |
+| `locations` | site | whole |
+| `bioscopes` | camera, with where it has been | whole |
+| `cage_fish_groups` | stay of a fish group in a cage | whole |
+| `cage_biomass_daily_estimates`, `fish_group_biomass_daily_estimates` | day and daypart: weight, growth, condition factor | whole |
+| `fish_group_biomass_daily` | cage, day and daypart: the day's own measurement | whole |
+| `cage_lice_counts_daily`, `fish_group_lice_counts_daily` | day, count type and reporting type | whole |
+| `lice_counts_weekly` | cage and week | whole |
+| `cage_health`, `fish_group_health` | day: wounds and Laksvel scores | whole |
+| `cage_scene_labels`, `fish_group_scene_labels` | day and daypart: what the images showed | whole |
+| `cage_behavior_daily`, `fish_group_behavior_daily` | day: swim speed, respiration, tilt | whole |
+| `cage_environment_daily`, `fish_group_environment_daily` | day: temperature, depth, salinity, oxygen | whole |
+| `cage_behavior_hourly`, `fish_group_behavior_hourly` | hour | last 14 days |
+| `cage_environment_hourly`, `fish_group_environment_hourly` | hour | last 14 days |
+| `cage_weight_distributions`, `fish_group_weight_distributions` | day: the histogram and its statistics | last 30 days |
+| `harvest_reports` | harvest report | whole |
+| `smolt_reports` | smolt report | whole |
+
+Four things worth knowing before your first query:
+
+- **A table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
+- **Lice counts come four times a day**, once per count type and reporting type. Filter on both.
+- **A cage row carries the `fish_group_id` that was in the cage**, and null on the days the group arrived or left. The fish-group tables follow the group across cages instead, and have no rows on those days.
+- **`bioscopes` gets a version per camera in every run**, since it holds when the camera was last alive.
+
+Left out: the `laksvel` and `welfare` routes, which Optoscale has deprecated for `health`, and routes that answer the same records as one above.
+
+## Configuring a resource
+
+| Param | What to know |
+|---|---|
+| `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. |
+| `from_date`, `to_date` | On the hourly tables and the weight distributions. A window to read instead of the latest days, both days included. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
+| `lookback_days` | On the same tables. How far before the last day it has read a run starts, 13 or 29 when left out: one request. |
+| `daypart` | On `cage_biomass_daily_estimates`. `day`, `night` or `all`; Optoscale's default and advice is `day`. |
+| `request_max_attempts`, `request_max_retry_delay` | On the source. How a `429`, a `5xx` or no answer is retried. Optoscale says how long to wait, and the source waits that long, up to 15 minutes at a time. |
+
+Prefer one JSON column per record to a column per field? Add a map and reset the columns in your pipeline; the source does not need to know:
+
+```python
+table = optoscale_source().resources["cage_health"]
+table.add_map(lambda row: {"cage_id": row["cage_id"], "day": row["day"], "payload": row})
+table.apply_hints(columns={})
+table.apply_hints(columns={"payload": {"data_type": "json"}})
+```
+
+## Run time
+
+A run makes about 15 requests per cage with data and as many per fish group, and Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
+
+## Compatibility
+
+| `dlt-source-optoscale` | Optoscale External API |
+|---|---|
+| 0.1.x | 3.6.0 |
+
+Built against the dated copy of the API's description in [`specs/`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), which also lists where that description is wrong or silent. **Not yet run against the live API.**
+
+## Read next
+
+- [**Specs**](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), [**changelog**](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/CHANGELOG.md) and [**contributing**](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/LICENSE). `specs/openapi.json` is Optoscale's own API documentation, included as the spec this package is built against. It is Optoscale's material, and the licence does not extend to it.

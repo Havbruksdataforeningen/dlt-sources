@@ -6,6 +6,7 @@ This repository holds one context per source package, plus the shared language b
 
 - [dlt-source-aquabyte](./packages/dlt-source-aquabyte/GLOSSARY.md) — Aquabyte, a supplier of camera-based monitoring of farmed salmon in sea pens. Their API reports sites, pens, biomass, lice, welfare, behaviour and environment.
 - [dlt-source-elhub](./packages/dlt-source-elhub/GLOSSARY.md) — Elhub, the Norwegian electricity market's data hub. Their Energy Data API reports an organisation's metering points and their metering values, behind Maskinporten.
+- [dlt-source-optoscale](./packages/dlt-source-optoscale/GLOSSARY.md) — Optoscale, a supplier of camera-based monitoring of farmed fish. Their External API reports biomass, lice, health, behaviour and environment per cage and per fish group.
 
 ## Relationships
 
