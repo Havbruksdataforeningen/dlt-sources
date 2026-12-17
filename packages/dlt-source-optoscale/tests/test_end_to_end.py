@@ -38,6 +38,12 @@ def test_available_data_is_asked_once(api: FakeOptoscale):
     assert len(api.calls("access-control/available-data")) == 1
 
 
+def test_lice_are_asked_as_each_days_own_count_by_both_methods(api: FakeOptoscale):
+    run(make_pipeline("lice"), source(), "cage_lice_counts_daily")
+    asked = {(one.params["count_type"], one.params["reporting_type"]) for one in api.calls("cages/1/lice-counts/daily")}
+    assert asked == {("automatic", "standard"), ("automatic", "reporting")}
+
+
 def test_cameras_before_fish_load_the_registers_and_nothing_else(api: FakeOptoscale):
     api.with_data, api.stays = set(), {}
     pipeline = make_pipeline("before_stocking")

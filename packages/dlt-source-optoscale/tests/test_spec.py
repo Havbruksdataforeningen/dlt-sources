@@ -11,8 +11,10 @@ NOT_LOADED = {
     "cages/{cage_id}/welfare/daily": "deprecated for /health",
     "locations/{location_id}/welfare/daily": "deprecated for /health",
     "cages/{cage_id}/biomass/daily-estimates": "its /sync answers the same records with the whole history",
+    "fish-groups/{fishGroupId}/biomass/daily": "the fields of biomass/daily-estimates, and the cage, which the stays say",
     "fish-groups/{fishGroupId}/biomass/daily-from-view": "experimental, the same records as biomass/daily",
-    "cages/{cage_id}/lice-counts/weekly": "the site's route answers every cage at once",
+    "cages/{cage_id}/lice-counts/weekly": "a 7-day weighted average of the daily counts",
+    "locations/{location_id}/lice-counts/weekly": "a 7-day weighted average of the daily counts",
     "cages/{cage_id}/harvest-report": "the site's route answers every cage at once",
 }
 LOADED = {
@@ -26,7 +28,6 @@ LOADED = {
     "cages/{cage_id}/smolt-reports/{report_id}",
     "locations",
     "locations/{id}",
-    "locations/{location_id}/lice-counts/weekly",
     "locations/{location_id}/harvest-report",
     "bioscopes",
     "bioscopes/{bioscope_id}",
@@ -39,7 +40,6 @@ RECORDS = (
     "BioscopeResponseDto",
     "EstimateDataDto",
     "FishGroupEstimateDataDto",
-    "BiomassDataDto",
     "DailyLiceDataDto",
     "FishGroupLiceDataDto",
     "HealthDayDataPointDto",

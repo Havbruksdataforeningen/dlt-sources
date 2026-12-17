@@ -56,17 +56,13 @@ class _Series(NamedTuple):
     owners: tuple[str, ...] = tuple(ROUTES)
 
 
-LICE = tuple(
-    {"count_type": count_type, "reporting_type": reporting_type}
-    for count_type in ("automatic", "estimated")
-    for reporting_type in ("standard", "reporting")
-)
+LICE = tuple({"count_type": "automatic", "reporting_type": method} for method in ("standard", "reporting"))
+"""A day's own count by each method. The API's default is `estimated`, a rolling average of these."""
 DAYPARTS = ({"daypart": "day"}, {"daypart": "night"})
 DAILY, HOURLY = ({"granularity": "daily"},), ({"granularity": "hourly"},)
 
 SERIES = (
     _Series("biomass_daily_estimates", "biomass/daily-estimates", "biomass", "estimates_data", owners=("fish_group",)),
-    _Series("biomass_daily", "biomass/daily", "biomass", "biomass_data", owners=("fish_group",)),
     _Series("lice_counts_daily", "lice-counts/daily", "lice", "lice_data", LICE),
     _Series("health", "health", "health"),
     _Series("scene_labels", "scene-labels", "scene_labels", variants=DAYPARTS, tag=True),
@@ -85,11 +81,6 @@ SERIES = (
         days_per_request=30,
     ),
 )
-
-
-def _iso_week(day: date) -> str:
-    year, week, _ = day.isocalendar()
-    return f"{year}-W{week:02}"
 
 
 @dlt.source(max_table_nesting=0)
@@ -234,20 +225,6 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         for cage_id in available_days("cage", "biomass"):
             yield get(f"cages/{cage_id}/biomass/daily-estimates/sync")["estimates_data"]
 
-    @dlt.resource(write_disposition=SCD2, merge_key=["location_id", "cage_id"])
-    def lice_counts_weekly() -> Iterator[TDataItems]:
-        """Weekly lice counts of every cage at a site, from `GET /locations/{location_id}/lice-counts/weekly`."""
-        days = available_days("cage", "lice")
-        for site in sites():
-            spans = [days[cage["cage_id"]] for cage in site["cages"] if cage["cage_id"] in days]
-            if not spans:
-                continue
-            location_id = site["location_id"]
-            first, last = min(span[0] for span in spans), max(span[1] for span in spans)
-            weeks = {"from_week": _iso_week(first), "to_week": _iso_week(last + timedelta(weeks=1))}
-            for cage in get(f"locations/{location_id}/lice-counts/weekly", weeks)["cages"]:
-                yield [{"location_id": location_id, "cage_id": cage["cage_id"], **one} for one in cage["lice_data"]]
-
     @dlt.resource(write_disposition=SCD2, merge_key="location_id")
     def harvest_reports() -> Iterator[TDataItems]:
         """Every harvest report of a site, from `GET /locations/{location_id}/harvest-report`."""
@@ -273,7 +250,6 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         cage_fish_groups,
         cage_biomass_daily_estimates,
         *(measurements(owner, series) for series in SERIES for owner in series.owners),
-        lice_counts_weekly,
         harvest_reports,
         smolt_reports,
     )
