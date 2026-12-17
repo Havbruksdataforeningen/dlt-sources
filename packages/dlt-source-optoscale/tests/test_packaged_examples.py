@@ -37,9 +37,10 @@ def test_the_commented_settings_reach_their_resources(api: FakeOptoscale, tmp_pa
     api.first = api.first.replace(month=10)
     with dlt_project(tmp_path, monkeypatch):
         loaded = optoscale_source()
-        run(make_pipeline("commented"), loaded, "cage_behavior_hourly")
+        run(make_pipeline("commented"), loaded, "cage_behavior_hourly", "cage_lice_counts_daily")
     windows = api.windows("cages/1/behavior")
     assert (windows[0][0], windows[-1][1]) == ("2026-11-01", "2026-11-30")
+    assert {one.params["count_type"] for one in api.calls("cages/1/lice-counts/daily")} == {"automatic"}
 
 
 def test_the_readme_shows_the_packaged_secrets():
@@ -62,15 +63,24 @@ def test_every_table_is_in_the_readme():
     assert not missing
 
 
-def test_the_readmes_json_recipe_keeps_one_column_per_key_and_the_record(api: FakeOptoscale):
-    recipe = next(
-        block
-        for block in re.findall(r"```python\n(.*?)```", (PACKAGE / "README.md").read_text(), re.DOTALL)
-        if "add_map" in block
-    )
+def _readme_example(containing: str) -> str:
+    blocks = re.findall(r"```python\n(.*?)```", (PACKAGE / "README.md").read_text(), re.DOTALL)
+    return next(block for block in blocks if containing in block)
+
+
+def test_the_readmes_json_recipe_keeps_the_key_columns_and_the_record(api: FakeOptoscale):
     made: dict = {"optoscale_source": source}
-    exec(recipe, made)  # noqa: S102
+    exec(_readme_example("add_map"), made)  # noqa: S102
     pipeline = make_pipeline("recipe")
-    pipeline.run(made["table"]).raise_on_failed_jobs()
-    columns = set(pipeline.default_schema.tables["cage_health"]["columns"])
-    assert {name for name in columns if not name.startswith("_dlt")} == {"cage_id", "day", "payload"}
+    run(pipeline, made["source"])
+    for table, key in (("cage_health", {"cage_id", "day"}), ("cage_fish_groups", {"cage_id"}), ("access_info", set())):
+        columns = set(pipeline.default_schema.tables[table]["columns"])
+        assert {name for name in columns if not name.startswith("_dlt")} == key | {"payload"}, table
+
+
+def test_the_readmes_example_of_loading_less_fetches_less(api: FakeOptoscale):
+    exec(_readme_example("with_resources"), {"optoscale_source": source, "pipeline": make_pipeline("less")})  # noqa: S102
+    assert not api.calls("locations/10/lice-counts/weekly")
+    assert not [one for one in api.requests if one.path.startswith("fish-groups/")]
+    assert {one.params["count_type"] for one in api.calls("cages/1/lice-counts/daily")} == {"automatic"}
+    assert {one.params["daypart"] for one in api.calls("cages/1/scene-labels")} == {"day", "night"}

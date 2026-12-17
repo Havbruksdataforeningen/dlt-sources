@@ -17,7 +17,7 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 - **`biomass/daily-estimates/sync` without `since` answers a cage's whole history**, in one response.
 - **Widest window:** 365 days on the daily routes that state one, 14 on the hourly, 30 recommended for weight distributions. The daily lice, health and fish-group biomass routes state none, and the source asks for 365.
 - **Rate limit:** `429` with `Retry-After` in seconds. Version 3.4.0 gave the limit as 100 requests per 15 minutes and IP address; 3.6.0 gives no number.
-- **What can be calculated is not fetched.** A daily lice count with `count_type=estimated` is a rolling weighted average of the single-day counts, each of which carries its `fish_count`, so only `automatic` is asked for, and by name: `estimated` is the default. A weekly lice count is always a 7-day weighted average by the reporting method. The fish group's `biomass/daily` has the fields of its `biomass/daily-estimates` and the cage, which the stays say. A derived field in a response that is fetched anyway, such as the 20-day trend, costs no request and is kept.
+- **Every option is asked with every value.** `count_type`, `reporting_type` and `daypart` are each a request of their own, and a record is marked with what it was asked with, in a column named as the option. A table is merged on those columns, so that asking for less later closes nothing.
 - **The arrival day and the transfer day of a fish group have no fish group.** Cage rows carry null in `fish_group_id` on them, and the fish-group routes leave them out.
 
 ## Where the document is wrong or silent
@@ -31,6 +31,9 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 - The three undocumented shapes, and the two contradictions above.
 - Whether `available-data` answers from 2015 in one request.
 - Whether a nightly recalculation moves `updated_at` on estimates whose values did not change. Under SCD2 that gives every day a new version.
+- What `daypart=all` answers on the biomass routes: one value for the whole day, or the records of both dayparts. And whether a record's own `daypart`, `count_type` and `reporting_type` are always what was asked for: the source writes what was asked for.
+- What `date` is on a weekly lice count, and whether the current week is included.
+- Whether the fish group's `biomass/daily` and `biomass/daily-estimates` agree on the fields they share.
 - Whether `GET /cages/{id}/fish-groups` says anything about a stay that `available-data` does not.
 - Whether the fish-group tables for lice, scene labels, behaviour and environment say anything the cage tables do not, whose rows carry `fish_group_id`.
 - Whether daily behaviour and environment can be calculated from the hourly ones, which carry no sample count.

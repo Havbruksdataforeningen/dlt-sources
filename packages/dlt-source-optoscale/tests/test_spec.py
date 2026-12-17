@@ -3,7 +3,7 @@
 import re
 
 from dlt_source_optoscale.optoscale import DECIMALS, SERIES
-from tests.conftest import PREFIX, SPEC, UNDOCUMENTED
+from tests.conftest import PREFIX, SPEC, UNDOCUMENTED, resolve
 
 NOT_LOADED = {
     "cages/{cage_id}/laksvel/daily": "deprecated for /health",
@@ -11,10 +11,8 @@ NOT_LOADED = {
     "cages/{cage_id}/welfare/daily": "deprecated for /health",
     "locations/{location_id}/welfare/daily": "deprecated for /health",
     "cages/{cage_id}/biomass/daily-estimates": "its /sync answers the same records with the whole history",
-    "fish-groups/{fishGroupId}/biomass/daily": "the fields of biomass/daily-estimates, and the cage, which the stays say",
     "fish-groups/{fishGroupId}/biomass/daily-from-view": "experimental, the same records as biomass/daily",
-    "cages/{cage_id}/lice-counts/weekly": "a 7-day weighted average of the daily counts",
-    "locations/{location_id}/lice-counts/weekly": "a 7-day weighted average of the daily counts",
+    "cages/{cage_id}/lice-counts/weekly": "the site's route answers every cage at once",
     "cages/{cage_id}/harvest-report": "the site's route answers every cage at once",
 }
 LOADED = {
@@ -28,6 +26,7 @@ LOADED = {
     "cages/{cage_id}/smolt-reports/{report_id}",
     "locations",
     "locations/{id}",
+    "locations/{location_id}/lice-counts/weekly",
     "locations/{location_id}/harvest-report",
     "bioscopes",
     "bioscopes/{bioscope_id}",
@@ -40,6 +39,7 @@ RECORDS = (
     "BioscopeResponseDto",
     "EstimateDataDto",
     "FishGroupEstimateDataDto",
+    "BiomassDataDto",
     "DailyLiceDataDto",
     "FishGroupLiceDataDto",
     "HealthDayDataPointDto",
@@ -55,13 +55,27 @@ RECORDS = (
 )
 """The spec's name for a row of each table."""
 WHOLE_NUMBER = re.compile(r"(^|_)(id|count|num|number)(_|$)")
+OWNER_IN_PATH = {"cage": "cages/{cage_id}", "fish_group": "fish-groups/{fishGroupId}"}
+NOT_AN_OPTION = {"from_date", "to_date", "since", "granularity"}
 
 
 def test_every_route_is_loaded_or_left_out_for_a_reason():
+    """The reasons there are: the API has deprecated the route, or it answers the records of one that is loaded."""
     routes = {path.removeprefix(PREFIX) for path, methods in SPEC["paths"].items() if "get" in methods}
-    owner_in_path = {"cage": "cages/{cage_id}", "fish_group": "fish-groups/{fishGroupId}"}
-    series = {f"{owner_in_path[owner]}/{one.path}" for one in SERIES for owner in one.owners}
+    series = {f"{OWNER_IN_PATH[owner]}/{one.path}" for one in SERIES for owner in one.owners}
     assert routes == LOADED | series | set(NOT_LOADED)
+
+
+def test_a_series_asks_for_every_value_of_every_option_its_route_has():
+    for one in SERIES:
+        for owner in one.owners:
+            operation = SPEC["paths"][f"{PREFIX}{OWNER_IN_PATH[owner]}/{one.path}"]["get"]
+            documented = {
+                param["name"]: set(resolve(param["schema"])["enum"])
+                for param in operation["parameters"]
+                if param["in"] == "query" and param["name"] not in NOT_AN_OPTION
+            }
+            assert documented == {name: set(values) for name, values in one.options.items()}, (owner, one.name)
 
 
 def test_the_undocumented_routes_still_are():

@@ -1,6 +1,8 @@
 """Which days each series asks for."""
 
-from datetime import timedelta
+from datetime import date, timedelta
+
+import pytest
 
 from tests.conftest import TODAY, FakeOptoscale, make_pipeline, open_rows, query, run, source
 
@@ -84,3 +86,15 @@ def test_a_fish_groups_stays_are_joined(api: FakeOptoscale):
     api._available_data = moved  # type: ignore[method-assign]
     run(make_pipeline("moved"), source(), "fish_group_health")
     assert api.windows("fish-groups/7/health") == [("2026-12-15", "2026-12-17")]
+
+
+@pytest.mark.parametrize(
+    ("last", "weeks"),
+    [(date(2026, 12, 17), ("2026-W51", "2026-W52")), (date(2026, 12, 31), ("2026-W51", "2027-W01"))],
+)
+def test_weekly_lice_include_the_current_week(api: FakeOptoscale, last: date, weeks: tuple[str, str]):
+    """`to_week` is exclusive, and 2026 has a week 53."""
+    api.last = last
+    run(make_pipeline("weekly"), source(), "lice_counts_weekly")
+    (call,) = api.calls("locations/10/lice-counts/weekly")
+    assert (call.params["from_week"], call.params["to_week"]) == weeks

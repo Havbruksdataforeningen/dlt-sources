@@ -8,14 +8,16 @@ reads and the days each has data for, and every other request follows from it: n
 without a licence, and no start date has to be configured.
 
 Optoscale rewrites the past when a camera is moved or data is corrected, so every table is SCD2. A series
-is read from its first day in every run and merged on its cage or fish group: a changed day gets a new
-version, and a day Optoscale has taken away is closed. A series with a `key` takes too many requests for
-that. It re-reads its latest days and is merged on the key, so a day taken away stays open.
+is read whole in every run and merged on its cage or fish group, and on the options it was asked with: a
+changed day gets a new version, a day Optoscale has taken away is closed, and what another choice of
+options loaded is left alone. A series that is not read whole takes too many requests for that. It re-reads
+its latest days and is merged on what identifies a record, so a day taken away stays open.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date, timedelta
 from functools import cache
+from itertools import product
 from typing import Any, NamedTuple
 
 import dlt
@@ -42,45 +44,51 @@ DECIMALS = """
 value it sees: after a weight of `8`, every `8.2` would land in a second column."""
 
 
+DAYPART = {"daypart": ("day", "night", "all")}
+LICE = {"count_type": ("automatic", "estimated"), "reporting_type": ("standard", "reporting")}
+
+Options = Sequence[str] | None
+"""The values to ask a route for, each in a request of its own. Left out: every value the API has."""
+
+
 class _Series(NamedTuple):
     """One measurement route of a cage and a fish group."""
 
     name: str
     path: str
     module: str  # its name in `available-data`
-    records: str = "data"  # the key of the response that holds the records
-    variants: tuple[dict[str, str], ...] = ({},)  # the query params of each request a window takes
-    tag: bool = False  # the API leaves the variant on the envelope, so each record gets it added
-    key: tuple[str, ...] = ()  # what identifies a record of one owner, for a series that re-reads its latest days
+    records: str  # the key of the response that holds the records
+    key: tuple[str, ...]  # with the owner's id and the options, what identifies a record
+    options: dict[str, tuple[str, ...]]  # the query params a consumer chooses among, with every value the API has
+    granularity: str | None = None
+    whole: bool = True
     days_per_request: int = 365  # the widest window of each route is in specs/README.md
     owners: tuple[str, ...] = tuple(ROUTES)
 
 
-LICE = tuple({"count_type": "automatic", "reporting_type": method} for method in ("standard", "reporting"))
-"""A day's own count by each method. The API's default is `estimated`, a rolling average of these."""
-DAYPARTS = ({"daypart": "day"}, {"daypart": "night"})
-DAILY, HOURLY = ({"granularity": "daily"},), ({"granularity": "hourly"},)
-
+# fmt: off
 SERIES = (
-    _Series("biomass_daily_estimates", "biomass/daily-estimates", "biomass", "estimates_data", owners=("fish_group",)),
-    _Series("lice_counts_daily", "lice-counts/daily", "lice", "lice_data", LICE),
-    _Series("health", "health", "health"),
-    _Series("scene_labels", "scene-labels", "scene_labels", variants=DAYPARTS, tag=True),
-    _Series("behavior_daily", "behavior", "behavior", variants=DAILY),
-    _Series("environment_daily", "environment", "environment", variants=DAILY),
-    _Series("behavior_hourly", "behavior", "behavior", variants=HOURLY, key=("timestamp",), days_per_request=14),
-    _Series(
-        "environment_hourly", "environment", "environment", variants=HOURLY, key=("timestamp",), days_per_request=14
-    ),
-    _Series(
-        "weight_distributions",
-        "weight-distributions",
-        "weight_distribution",
-        "weight_distribution_data",
-        key=("day", "daypart_tag"),
-        days_per_request=30,
-    ),
+    _Series("biomass_daily_estimates", "biomass/daily-estimates", "biomass", "estimates_data", ("day",), DAYPART, owners=("fish_group",)),
+    _Series("biomass_daily", "biomass/daily", "biomass", "biomass_data", ("cage_id", "day"), DAYPART, owners=("fish_group",)),
+    _Series("lice_counts_daily", "lice-counts/daily", "lice", "lice_data", ("date",), LICE),
+    _Series("health", "health", "health", "data", ("day",), {}),
+    _Series("scene_labels", "scene-labels", "scene_labels", "data", ("date",), DAYPART),
+    _Series("behavior_daily", "behavior", "behavior", "data", ("timestamp",), {}, "daily"),
+    _Series("environment_daily", "environment", "environment", "data", ("timestamp",), {}, "daily"),
+    _Series("behavior_hourly", "behavior", "behavior", "data", ("timestamp",), {}, "hourly", whole=False, days_per_request=14),
+    _Series("environment_hourly", "environment", "environment", "data", ("timestamp",), {}, "hourly", whole=False, days_per_request=14),
+    _Series("weight_distributions", "weight-distributions", "weight_distribution", "weight_distribution_data", ("day", "daypart_tag"), {}, whole=False, days_per_request=30),
 )
+# fmt: on
+
+
+def _requests(options: dict[str, tuple[str, ...]], **chosen: Options) -> list[dict[str, str]]:
+    """The query params of each request: every combination of the values chosen, or of all the API has."""
+    if misplaced := sorted(name for name, values in chosen.items() if values is not None and name not in options):
+        raise ValueError(f"This table takes no {' or '.join(misplaced)}, only {sorted(options) or 'no options'}.")
+    values = [chosen.get(name) or every for name, every in options.items()]
+    values = [[one] if isinstance(one, str) else one for one in values]
+    return [dict(zip(options, combination, strict=True)) for combination in product(*values)]
 
 
 @dlt.source(max_table_nesting=0)
@@ -142,20 +150,27 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                         days[one[f"{owner}_id"]] = (min(first, known[0]), max(last, known[1]))
         return days
 
-    def read(owner: str, series: _Series, owner_id: int, first: date, last: date) -> Iterator[TDataItems]:
+    def read(
+        owner: str, series: _Series, owner_id: int, first: date, last: date, requests: Sequence[dict[str, str]] = ({},)
+    ) -> Iterator[TDataItems]:
+        """A record says what it was asked with, also where the API leaves that on the envelope."""
         path = f"{ROUTES[owner]}/{owner_id}/{series.path}"
+        granularity = {"granularity": series.granularity} if series.granularity else {}
         while first <= last:
             to = min(first + timedelta(days=series.days_per_request - 1), last)
-            for variant in series.variants:
-                answer = get(path, {"from_date": first.isoformat(), "to_date": to.isoformat(), **variant})
-                tags = variant if series.tag else {}
-                yield [{f"{owner}_id": owner_id, **record, **tags} for record in answer[series.records]]
+            for options in requests:
+                window = {"from_date": first.isoformat(), "to_date": to.isoformat()}
+                answer = get(path, {**window, **granularity, **options})
+                yield [{f"{owner}_id": owner_id, **record, **options} for record in answer[series.records]]
             first = to + timedelta(days=1)
 
     def measurements(owner: str, series: _Series) -> DltResource:
-        def whole() -> Iterator[TDataItems]:
+        def whole(
+            count_type: Options = None, reporting_type: Options = None, daypart: Options = None
+        ) -> Iterator[TDataItems]:
+            requests = _requests(series.options, count_type=count_type, reporting_type=reporting_type, daypart=daypart)
             for owner_id, (first, last) in available_days(owner, series.module).items():
-                yield from read(owner, series, owner_id, first, last)
+                yield from read(owner, series, owner_id, first, last, requests)
 
         def latest(
             from_date: str | None = None,
@@ -176,11 +191,13 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                 yield from read(owner, series, owner_id, start, last)
                 days_read[str(owner_id)] = {"from": first.isoformat(), "to": last.isoformat()}
 
+        key = [f"{owner}_id", *series.key, *series.options]
         return dlt.resource(
-            latest if series.key else whole,
+            whole if series.whole else latest,
             name=f"{owner}_{series.name}",
             write_disposition=SCD2,
-            merge_key=[f"{owner}_id", *series.key],
+            primary_key=key,
+            merge_key=[f"{owner}_id", *series.options] if series.whole else key,
         )
 
     def register(listing: str, record_id: str = "id") -> DltResource:
@@ -192,14 +209,14 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                 # The access level is the key's, not the record's.
                 yield {**listed, **{k: v for k, v in detail.items() if k not in {"accessLevel", "access_level"}}}
 
-        return dlt.resource(rows, name=listing, write_disposition=SCD2)
+        return dlt.resource(rows, name=listing, write_disposition=SCD2, primary_key=record_id)
 
     @dlt.resource(write_disposition="replace")
     def access_info() -> Iterator[TDataItems]:
         """What the key may read, from `GET /access-control/my-access-info`."""
         yield get("access-control/my-access-info")
 
-    @dlt.resource(write_disposition="replace")
+    @dlt.resource(write_disposition="replace", primary_key="cage_id")
     def available_data() -> Iterator[TDataItems]:
         """One row per cage from `GET /access-control/available-data`: its days with data, per kind of data."""
         for site in sites():
@@ -216,16 +233,39 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                     (stays,) = (value for value in stays.values() if isinstance(value, list))
                 yield [{"cage_id": cage["cage_id"], **stay} for stay in stays]
 
-    @dlt.resource(write_disposition=SCD2, merge_key="cage_id")
-    def cage_biomass_daily_estimates() -> Iterator[TDataItems]:
+    @dlt.resource(write_disposition=SCD2, primary_key=["cage_id", "day", "daypart"], merge_key=["cage_id", "daypart"])
+    def cage_biomass_daily_estimates(daypart: Options = None) -> Iterator[TDataItems]:
         """Daily biomass estimates from `GET /cages/{cage_id}/biomass/daily-estimates/sync`.
 
         Asked without `since`, the route answers a cage's whole history in one response.
         """
         for cage_id in available_days("cage", "biomass"):
-            yield get(f"cages/{cage_id}/biomass/daily-estimates/sync")["estimates_data"]
+            for options in _requests(DAYPART, daypart=daypart):
+                answer = get(f"cages/{cage_id}/biomass/daily-estimates/sync", options)
+                yield [{**record, **options} for record in answer["estimates_data"]]
 
-    @dlt.resource(write_disposition=SCD2, merge_key="location_id")
+    @dlt.resource(
+        write_disposition=SCD2, primary_key=["location_id", "cage_id", "date"], merge_key=["location_id", "cage_id"]
+    )
+    def lice_counts_weekly() -> Iterator[TDataItems]:
+        """Weekly lice counts of every cage at a site, from `GET /locations/{location_id}/lice-counts/weekly`."""
+        days = available_days("cage", "lice")
+        for site in sites():
+            spans = [days[cage["cage_id"]] for cage in site["cages"] if cage["cage_id"] in days]
+            if not spans:
+                continue
+            location_id = site["location_id"]
+            first, last = min(span[0] for span in spans), max(span[1] for span in spans) + timedelta(weeks=1)
+            weeks = {
+                "from_week": first.strftime("%G-W%V"),
+                "to_week": last.strftime("%G-W%V"),
+            }  # `to_week` is exclusive
+            for cage in get(f"locations/{location_id}/lice-counts/weekly", weeks)["cages"]:
+                yield [{"location_id": location_id, "cage_id": cage["cage_id"], **one} for one in cage["lice_data"]]
+
+    @dlt.resource(
+        write_disposition=SCD2, primary_key=["location_id", "cage_id", "harvest_report_id"], merge_key="location_id"
+    )
     def harvest_reports() -> Iterator[TDataItems]:
         """Every harvest report of a site, from `GET /locations/{location_id}/harvest-report`."""
         for site in sites():
@@ -234,7 +274,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                 ids = {"location_id": location_id, "cage_id": one["cage"]["id"]}
                 yield [{**ids, **report} for report in one["harvest_data"]]
 
-    @dlt.resource(write_disposition=SCD2, merge_key="cage_id")
+    @dlt.resource(write_disposition=SCD2, primary_key=["cage_id", "id"], merge_key="cage_id")
     def smolt_reports() -> Iterator[TDataItems]:
         """Every smolt report of a cage, from `GET /cages/{cage_id}/smolt-reports` and each report's own route."""
         for cage_id in available_days("cage", "smolt_reports"):
@@ -250,6 +290,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         cage_fish_groups,
         cage_biomass_daily_estimates,
         *(measurements(owner, series) for series in SERIES for owner in series.owners),
+        lice_counts_weekly,
         harvest_reports,
         smolt_reports,
     )

@@ -30,7 +30,7 @@ _Avoid_: forecast
 `day`, `night` or `all`. Optoscale advises `day`: at night one fish that circles the camera can be counted many times.
 
 **Count type**, **reporting type**:
-The two choices behind a lice count. `automatic` is one day's count, and `estimated` a rolling average over several, which this package leaves out. `standard` is the scientific method and `reporting` the farmer's.
+The two choices behind a lice count. `automatic` is one day's count and `estimated` a rolling average over several; `standard` is the scientific method and `reporting` the farmer's.
 
 **Laksvel**:
 The Norwegian standard for scoring the welfare of salmon, 0 to 3 per indicator. On a `health` row as the share of fish at each score.

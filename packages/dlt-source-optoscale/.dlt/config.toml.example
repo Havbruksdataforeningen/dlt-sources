@@ -15,3 +15,8 @@ initial_date = "2015-01-01"
 # from_date = "2026-11-01"
 # to_date = "2026-11-30"
 # lookback_days = 13
+
+# A table asks for every value of each option the API has. Name the ones you want, and no other is fetched.
+# [sources.optoscale.cage_lice_counts_daily]
+# count_type = ["automatic"]
+# reporting_type = ["standard", "reporting"]

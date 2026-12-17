@@ -163,6 +163,7 @@ class FakeOptoscale:
             (r"cages/(\d+)/smolt-reports/5", "cages/{cage_id}/smolt-reports/{report_id}", self._smolt_report),
             (r"locations/(\d+)", "locations/{id}", self._location),
             (r"locations/(\d+)/harvest-report", "locations/{location_id}/harvest-report", self._harvest),
+            (r"locations/(\d+)/lice-counts/weekly", "locations/{location_id}/lice-counts/weekly", self._weekly),
             (r"bioscopes/(\d+)", "bioscopes/{bioscope_id}", self._bioscope),
         ):
             if match := re.fullmatch(pattern, path):
@@ -268,6 +269,21 @@ class FakeOptoscale:
             one.pop("access_level", None)
         return {"access_level": "client", "location_id": location, "location_name": "Site A", "cages": cages}
 
+    def _weekly(self, location: int, params: dict[str, str]) -> dict[str, Any]:
+        assert params["from_week"] < params["to_week"], "to_week is exclusive"
+        cages = [
+            {
+                "cage_id": cage,
+                "cage_name": f"Pen {cage}",
+                "cage_external_id": None,
+                "cage_external_name": None,
+                "total_records": 1,
+                "lice_data": [example("DailyLiceDataDto", date=self.last.isoformat(), cage_id=cage)],
+            }
+            for cage in sorted(self.with_data)
+        ]
+        return {"location_id": location, "location_name": "Site A", "access_level": "client", "cages": cages}
+
     def _series(self, kind: str, owner: int, rest: str, params: dict[str, str]) -> dict[str, Any]:
         envelope_name, records_key, record_name = self._series_schemas(kind, rest)
         if rest == "biomass/daily-estimates/sync":
@@ -306,7 +322,7 @@ class FakeOptoscale:
             "day": day.isoformat(),
             "date": day.isoformat(),
             "timestamp": f"{day.isoformat()}T00:00:00+01:00",
-            "daypart": "day",
+            "daypart": params.get("daypart", "day"),
             "count_type": params.get("count_type"),
             "reporting_type": params.get("reporting_type"),
             **self.changes.get(day, {}),
