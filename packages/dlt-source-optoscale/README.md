@@ -83,9 +83,10 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 | `harvest_reports` | harvest report | whole |
 | `smolt_reports` | smolt report | whole |
 
-Four things worth knowing before your first query:
+Five things worth knowing before your first query:
 
-- **A table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
+- **A cage, a site or a camera that Optoscale stops listing keeps its last version**, still open, and a changed one gets a new version. Is Optoscale's list your authority on what exists? Set `close_unlisted`, and the one no longer listed is closed.
+- **A measurement table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
 - **Biomass, lice and scene labels come in variants, and you get the API's own default**: biomass by day, scene labels for day and night together, and lice as Optoscale's rolling average by the farmers' method. [Ask for more](#loading-less-or-more) and a day has a row per variant, so filter on it.
 - **A cage row carries the `fish_group_id` that was in the cage**, and null on the days the group arrived or left. The fish-group tables follow the group across cages instead, and have no rows on those days.
 - **`bioscopes` gets a version per camera in every run**, since it holds when the camera was last alive.
@@ -123,6 +124,7 @@ What Optoscale's description of the API says can be calculated from something el
 | `lookback_days` | On the same tables. How far before the last day it has read a run starts. 12 or 28 when left out, which makes a daily run one request. |
 | `count_type`, `reporting_type` | On the daily lice tables. `automatic` or `estimated`, and `standard` or `reporting`: one value or a list. `estimated` and `reporting` when left out. |
 | `daypart` | On the biomass tables and the scene labels. `day`, `night` or `all`: one value or a list. `day` for biomass and `all` for scene labels when left out. |
+| `close_unlisted` | On the source, `false` when left out. `true` closes the last version of a cage, a site or a camera that Optoscale no longer lists. A run that lists none at all closes nothing. |
 | `request_max_attempts`, `request_max_retry_delay` | On the source. How a `429`, a `5xx` or no answer is retried. Optoscale says how long to wait, and the source waits that long, up to 15 minutes at a time. |
 
 Prefer one JSON column per record to a column per field? Each table says which columns are its key, so a map in your pipeline does it for all of them:

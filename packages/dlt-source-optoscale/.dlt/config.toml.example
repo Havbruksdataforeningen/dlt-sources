@@ -5,6 +5,10 @@
 # The earliest day to look for data. Each cage is read from where its own data starts.
 initial_date = "2015-01-01"
 
+# A cage, a site or a camera that Optoscale no longer lists keeps its last version open. Is Optoscale's
+# list your authority on what exists? Then close it.
+# close_unlisted = true
+
 # How long a 429, a 5xx or no answer is retried. Optoscale says in Retry-After how long to wait.
 # request_max_attempts = 8
 # request_max_retry_delay = 900

@@ -99,6 +99,8 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
     initial_date: str = "2015-01-01",
     request_max_attempts: int = 8,
     request_max_retry_delay: float = 900,
+    *,
+    close_unlisted: bool = False,
 ) -> tuple[DltResource, ...]:
     """Optoscale External API v3 dlt source. All resources share one client and one `available-data` answer.
 
@@ -111,6 +113,8 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         request_max_attempts: Attempts per request before a `429`, a `5xx` or no answer is raised.
         request_max_retry_delay: Longest wait between attempts, in seconds. A `429` says how long to
             wait in `Retry-After`; a delay shorter than that asks again too early.
+        close_unlisted: Close the last version of a cage, a site or a camera that Optoscale no longer
+            lists, for when its list is your authority on what exists. Left out, that version stays open.
     """
     dlt.current.source_schema().update_preferred_types({TSimpleRegex(name): "double" for name in DECIMALS})
     client = RESTClient(
@@ -200,16 +204,21 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
             merge_key=[f"{owner}_id", *series.options] if series.whole else key,
         )
 
-    def register(listing: str, record_id: str = "id") -> DltResource:
-        """Every record of a list route, with what its own route adds."""
+    def register(listing: str, key: str, listed_as: str = "id") -> DltResource:
+        """Every record of a list route, with what its own route adds.
+
+        Merged on its id, a changed record gets a new version and one Optoscale no longer lists stays open.
+        Merged as a whole table, that one is closed.
+        """
 
         def rows() -> Iterator[TDataItems]:
             for listed in get(listing)[listing]:
-                detail = get(f"{listing}/{listed[record_id]}")
+                detail = get(f"{listing}/{listed[listed_as]}")
                 # The access level is the key's, not the record's.
                 yield {**listed, **{k: v for k, v in detail.items() if k not in {"accessLevel", "access_level"}}}
 
-        return dlt.resource(rows, name=listing, write_disposition=SCD2, primary_key=record_id)
+        merge_key = [] if close_unlisted else key
+        return dlt.resource(rows, name=listing, write_disposition=SCD2, primary_key=key, merge_key=merge_key)
 
     @dlt.resource(write_disposition="replace")
     def access_info() -> Iterator[TDataItems]:
@@ -284,9 +293,9 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
     return (
         access_info,
         available_data,
-        register("cages"),
-        register("locations"),
-        register("bioscopes", "bioscope_id"),
+        register("cages", "cage_id"),
+        register("locations", "location_id"),
+        register("bioscopes", "bioscope_id", listed_as="bioscope_id"),
         cage_fish_groups,
         cage_biomass_daily_estimates,
         *(measurements(owner, series) for series in SERIES for owner in series.owners),

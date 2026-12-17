@@ -66,6 +66,32 @@ def test_a_key_that_reads_no_cages_closes_nothing(api: FakeOptoscale):
     assert len(open_rows(pipeline, "cage_health", "day")) == 3
 
 
+def test_a_cage_optoscale_stops_listing_stays_open_and_a_changed_one_gets_a_version(api: FakeOptoscale):
+    pipeline = make_pipeline("registers")
+    run(pipeline, source(), "cages")
+    listed = api._cage
+    api.cages = {1: 10}
+    api._cage = lambda cage, params: {**listed(cage, params), "name": "Renamed"}  # type: ignore[method-assign]
+    run(pipeline, source(), "cages")
+
+    versions = query(
+        pipeline, "SELECT cage_id, name, _dlt_valid_to IS NULL FROM cages ORDER BY cage_id, _dlt_valid_from"
+    )
+    assert versions == [(1, "Pen 1", False), (1, "Renamed", True), (2, "Pen 2", True)]
+
+
+def test_a_cage_optoscale_stops_listing_is_closed_where_configuration_says_so(api: FakeOptoscale, monkeypatch):
+    monkeypatch.setenv("SOURCES__OPTOSCALE__CLOSE_UNLISTED", "true")
+    pipeline = make_pipeline("authority")
+    run(pipeline, source(), "cages")
+    api.cages = {1: 10}
+    run(pipeline, source(), "cages")
+    assert query(pipeline, "SELECT cage_id, _dlt_valid_to IS NULL FROM cages ORDER BY cage_id") == [
+        (1, True),
+        (2, False),
+    ]
+
+
 def test_an_unchanged_run_adds_no_version(api: FakeOptoscale):
     pipeline = make_pipeline("unchanged")
     run(pipeline, source())
