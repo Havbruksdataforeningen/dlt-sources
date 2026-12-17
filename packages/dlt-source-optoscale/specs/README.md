@@ -17,7 +17,7 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 - **`biomass/daily-estimates/sync` without `since` answers a cage's whole history**, in one response.
 - **Widest window:** 365 days on the daily routes that state one, 14 on the hourly, 30 recommended for weight distributions. The daily lice, health and fish-group biomass routes state none, and the source asks for 365.
 - **Rate limit:** `429` with `Retry-After` in seconds. Version 3.4.0 gave the limit as 100 requests per 15 minutes and IP address; 3.6.0 gives no number.
-- **Every option is asked with every value.** `count_type`, `reporting_type` and `daypart` are each a request of their own, and a record is marked with what it was asked with, in a column named as the option. A table is merged on those columns, so that asking for less later closes nothing.
+- **The options start at the API's own defaults.** Each value of `count_type`, `reporting_type` and `daypart` asked for is a request of its own, and a record is marked with what it was asked with, in a column named as the option. A table is merged on those columns, so that asking for less later closes nothing.
 - **The arrival day and the transfer day of a fish group have no fish group.** Cage rows carry null in `fish_group_id` on them, and the fish-group routes leave them out.
 
 ## Where the document is wrong or silent

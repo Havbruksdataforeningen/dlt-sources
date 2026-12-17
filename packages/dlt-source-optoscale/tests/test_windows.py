@@ -22,10 +22,11 @@ def test_a_long_history_is_split_at_what_the_api_answers(api: FakeOptoscale):
         assert len(open_rows(pipeline, table, "cage_id")) == 400, table
 
 
-def test_the_second_run_of_a_windowed_series_takes_one_request(api: FakeOptoscale):
-    api.first = TODAY - timedelta(days=100)
+def test_the_next_days_run_of_a_windowed_series_takes_one_request(api: FakeOptoscale):
+    api.first, api.last = TODAY - timedelta(days=100), TODAY - timedelta(days=1)
     pipeline = make_pipeline("resumes")
     run(pipeline, source(), HOURLY)
+    api.last = TODAY
     api.requests.clear()
     run(pipeline, source(), HOURLY)
     assert api.windows(PATH) == [("2026-12-04", "2026-12-17")]

@@ -6,7 +6,7 @@ A [dlt](https://dlthub.com/) source for the [Optoscale External API](https://api
 
 **Records land as the API returns them**, with nothing renamed. The only thing added is what the API leaves on the envelope or in the request: the id of the cage, the fish group or the site, and the option a record was asked with. Reshaping belongs in your transform layer, where you can change it without waiting for a release.
 
-**Nothing is chosen for you.** Every table the API has is loaded, with every value of every option, and [you load less](#loading-less) by naming what you want.
+**Every table the API has is here, and you choose.** `optoscale_source()` on its own loads them all, with the API's own defaults. The script below is the one to copy: it leaves out what can be calculated from the rest, and says why.
 
 The package handles the login, the rate limit, the window each route answers, and which cages and fish groups have data for which days. It depends on dlt alone, and only ever reads.
 
@@ -29,11 +29,30 @@ api_password = "your-api-password-here"
 Then one script, [`daily_load.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/daily_load.py), on a timer:
 
 ```python
+"""Load what Optoscale measures in your cages into a local DuckDB file, today and every day after."""
+
 import dlt
+
 from dlt_source_optoscale import optoscale_source
 
+# Left out, because the numbers can be calculated from tables that are loaded. Delete a line to load it after all.
+LEFT_OUT = {
+    "cage_behavior_daily",  # the average of a day in cage_behavior_hourly
+    "cage_environment_daily",  # the average of a day in cage_environment_hourly
+    "fish_group_behavior_daily",  # the same, from fish_group_behavior_hourly
+    "fish_group_environment_daily",  # the same, from fish_group_environment_hourly
+    "fish_group_biomass_daily",  # its figures are in fish_group_biomass_daily_estimates too
+    "lice_counts_weekly",  # the average of seven days of lice counts, weighted
+}
+
+source = optoscale_source()
+# Each day's own lice count. The API's default is a rolling average, which can be calculated from these.
+source.resources["cage_lice_counts_daily"].bind(count_type="automatic")
+source.resources["fish_group_lice_counts_daily"].bind(count_type="automatic")
+
+# The first run reads all history, and every later run brings it up to date. Any dlt destination works.
 pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
-pipeline.run(optoscale_source())
+print(pipeline.run(source.with_resources(*source.resources.keys() - LEFT_OUT)))
 ```
 
 The first run loads everything there is. No start date is needed: the API says where each cage's data begins.
@@ -67,7 +86,7 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 Four things worth knowing before your first query:
 
 - **A table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
-- **A table with options has a row per value.** Lice counts come four times a day, once per count type and reporting type, and biomass and scene labels three times, once per daypart. Filter on them.
+- **Biomass, lice and scene labels come in variants, and you get the API's own default**: biomass by day, scene labels for day and night together, and lice as Optoscale's rolling average by the farmers' method. [Ask for more](#loading-less-or-more) and a day has a row per variant, so filter on it.
 - **A cage row carries the `fish_group_id` that was in the cage**, and null on the days the group arrived or left. The fish-group tables follow the group across cages instead, and have no rows on those days.
 - **`bioscopes` gets a version per camera in every run**, since it holds when the camera was last alive.
 
@@ -75,23 +94,21 @@ Left out: the `laksvel` and `welfare` routes, which Optoscale has deprecated for
 
 dlt infers the column types, so a timestamp lands as a timestamp and a date as text. The one thing the package decides is that a decimal number is a `double` also on the day it arrives as `8`. A nested value lands as JSON in one column. Set `source.max_table_nesting` to have dlt unpack it into columns and child tables, which roughly doubles both; the numbers in them are then typed by the first value dlt sees.
 
-## Loading less
+## Loading less, or more
 
-Leave out a table with dlt's own `with_resources`, and narrow an option by binding the values you want:
+The script above leaves out tables with dlt's own `with_resources`. Biomass, lice and scene labels also come in variants, which you choose by binding one value or several:
 
 ```python
-source = optoscale_source()
-source.resources["cage_lice_counts_daily"].bind(count_type="automatic")
+source.resources["cage_lice_counts_daily"].bind(count_type="automatic", reporting_type=["standard", "reporting"])
 source.resources["cage_scene_labels"].bind(daypart=["day", "night"])
-wanted = [name for name in source.resources if name != "lice_counts_weekly" and not name.startswith("fish_group_")]
-pipeline.run(source.with_resources(*wanted))
 ```
 
-A value you stop asking for is no longer fetched, and the rows it loaded stay as they are.
+These tables are read whole in every run, so a value you add later comes with all its history. One you stop asking for is no longer fetched, and the rows it loaded stay as they are.
 
 What Optoscale's description of the API says can be calculated from something else:
 
 - A lice count with `count_type` `estimated` is a rolling weighted average of the `automatic` counts, each of which carries its `fish_count`.
+- Daily behaviour and environment are the same measurements as the hourly, aggregated per day. An hourly row does not say how many measurements are behind it, so your average can differ a little. The daily tables are read whole, and the hourly only re-read their last 14 days.
 - `lice_counts_weekly` is a 7-day weighted average of the daily counts by the `reporting` method.
 - Scene labels with `daypart` `all` are those of `day` and `night` added up.
 - `fish_group_biomass_daily` has the fields of `fish_group_biomass_daily_estimates` and the cage the group was in, which the stays in `cage_fish_groups` say.
@@ -103,9 +120,9 @@ What Optoscale's description of the API says can be calculated from something el
 |---|---|
 | `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. |
 | `from_date`, `to_date` | On the hourly tables and the weight distributions. A window to read instead of the latest days, both days included. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
-| `lookback_days` | On the same tables. How far before the last day it has read a run starts, 13 or 29 when left out: one request. |
-| `count_type`, `reporting_type` | On the daily lice tables. `automatic` and `estimated`, `standard` and `reporting`: one value or a list, every value when left out. |
-| `daypart` | On the biomass tables and the scene labels. `day`, `night` and `all`: one value or a list, every value when left out. |
+| `lookback_days` | On the same tables. How far before the last day it has read a run starts. 12 or 28 when left out, which makes a daily run one request. |
+| `count_type`, `reporting_type` | On the daily lice tables. `automatic` or `estimated`, and `standard` or `reporting`: one value or a list. `estimated` and `reporting` when left out. |
+| `daypart` | On the biomass tables and the scene labels. `day`, `night` or `all`: one value or a list. `day` for biomass and `all` for scene labels when left out. |
 | `request_max_attempts`, `request_max_retry_delay` | On the source. How a `429`, a `5xx` or no answer is retried. Optoscale says how long to wait, and the source waits that long, up to 15 minutes at a time. |
 
 Prefer one JSON column per record to a column per field? Each table says which columns are its key, so a map in your pipeline does it for all of them:
@@ -125,7 +142,7 @@ for table in source.resources.values():
 
 ## Run time
 
-A run that loads everything makes about 20 requests per cage with data and as many per fish group, and Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
+After the first, a run that loads every table makes about 12 requests per cage with data and 10 per fish group, and Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
 
 ## Compatibility
 

@@ -3,7 +3,7 @@
 import re
 
 from dlt_source_optoscale.optoscale import DECIMALS, SERIES
-from tests.conftest import PREFIX, SPEC, UNDOCUMENTED, resolve
+from tests.conftest import PREFIX, SPEC, UNDOCUMENTED
 
 NOT_LOADED = {
     "cages/{cage_id}/laksvel/daily": "deprecated for /health",
@@ -66,16 +66,16 @@ def test_every_route_is_loaded_or_left_out_for_a_reason():
     assert routes == LOADED | series | set(NOT_LOADED)
 
 
-def test_a_series_asks_for_every_value_of_every_option_its_route_has():
+def test_a_series_has_every_option_of_its_route_and_starts_at_the_apis_default():
     for one in SERIES:
         for owner in one.owners:
             operation = SPEC["paths"][f"{PREFIX}{OWNER_IN_PATH[owner]}/{one.path}"]["get"]
             documented = {
-                param["name"]: set(resolve(param["schema"])["enum"])
+                param["name"]: param["schema"]["default"]
                 for param in operation["parameters"]
                 if param["in"] == "query" and param["name"] not in NOT_AN_OPTION
             }
-            assert documented == {name: set(values) for name, values in one.options.items()}, (owner, one.name)
+            assert documented == one.options, (owner, one.name)
 
 
 def test_the_undocumented_routes_still_are():

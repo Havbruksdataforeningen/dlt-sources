@@ -44,11 +44,11 @@ DECIMALS = """
 value it sees: after a weight of `8`, every `8.2` would land in a second column."""
 
 
-DAYPART = {"daypart": ("day", "night", "all")}
-LICE = {"count_type": ("automatic", "estimated"), "reporting_type": ("standard", "reporting")}
+DAYPART = {"daypart": "day"}
+LICE = {"count_type": "estimated", "reporting_type": "reporting"}
 
 Options = Sequence[str] | None
-"""The values to ask a route for, each in a request of its own. Left out: every value the API has."""
+"""The values to ask a route for, each in a request of its own. Left out: the API's own default."""
 
 
 class _Series(NamedTuple):
@@ -59,7 +59,7 @@ class _Series(NamedTuple):
     module: str  # its name in `available-data`
     records: str  # the key of the response that holds the records
     key: tuple[str, ...]  # with the owner's id and the options, what identifies a record
-    options: dict[str, tuple[str, ...]]  # the query params a consumer chooses among, with every value the API has
+    options: dict[str, str]  # the query params a consumer can choose, with the API's own default
     granularity: str | None = None
     whole: bool = True
     days_per_request: int = 365  # the widest window of each route is in specs/README.md
@@ -72,7 +72,7 @@ SERIES = (
     _Series("biomass_daily", "biomass/daily", "biomass", "biomass_data", ("cage_id", "day"), DAYPART, owners=("fish_group",)),
     _Series("lice_counts_daily", "lice-counts/daily", "lice", "lice_data", ("date",), LICE),
     _Series("health", "health", "health", "data", ("day",), {}),
-    _Series("scene_labels", "scene-labels", "scene_labels", "data", ("date",), DAYPART),
+    _Series("scene_labels", "scene-labels", "scene_labels", "data", ("date",), {"daypart": "all"}),
     _Series("behavior_daily", "behavior", "behavior", "data", ("timestamp",), {}, "daily"),
     _Series("environment_daily", "environment", "environment", "data", ("timestamp",), {}, "daily"),
     _Series("behavior_hourly", "behavior", "behavior", "data", ("timestamp",), {}, "hourly", whole=False, days_per_request=14),
@@ -82,11 +82,11 @@ SERIES = (
 # fmt: on
 
 
-def _requests(options: dict[str, tuple[str, ...]], **chosen: Options) -> list[dict[str, str]]:
-    """The query params of each request: every combination of the values chosen, or of all the API has."""
+def _requests(options: dict[str, str], **chosen: Options) -> list[dict[str, str]]:
+    """The query params of each request: every combination of the values chosen."""
     if misplaced := sorted(name for name, values in chosen.items() if values is not None and name not in options):
         raise ValueError(f"This table takes no {' or '.join(misplaced)}, only {sorted(options) or 'no options'}.")
-    values = [chosen.get(name) or every for name, every in options.items()]
+    values = [chosen.get(name) or default for name, default in options.items()]
     values = [[one] if isinstance(one, str) else one for one in values]
     return [dict(zip(options, combination, strict=True)) for combination in product(*values)]
 
@@ -175,7 +175,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         def latest(
             from_date: str | None = None,
             to_date: str | None = None,
-            lookback_days: int = series.days_per_request - 1,
+            lookback_days: int = series.days_per_request - 2,  # with the day that is new, one request
         ) -> Iterator[TDataItems]:
             days_read = dlt.current.resource_state().setdefault("days_read", {})
             for owner_id, (first, last) in available_days(owner, series.module).items():

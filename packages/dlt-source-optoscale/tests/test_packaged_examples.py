@@ -78,9 +78,28 @@ def test_the_readmes_json_recipe_keeps_the_key_columns_and_the_record(api: FakeO
         assert {name for name in columns if not name.startswith("_dlt")} == key | {"payload"}, table
 
 
-def test_the_readmes_example_of_loading_less_fetches_less(api: FakeOptoscale):
-    exec(_readme_example("with_resources"), {"optoscale_source": source, "pipeline": make_pipeline("less")})  # noqa: S102
+def test_the_readmes_variants_are_the_ones_asked_for(api: FakeOptoscale):
+    chosen = source()
+    exec(_readme_example("reporting_type="), {"source": chosen})  # noqa: S102
+    run(make_pipeline("variants"), chosen, "cage_lice_counts_daily", "cage_scene_labels")
+    lice = [(one.params["count_type"], one.params["reporting_type"]) for one in api.calls("cages/1/lice-counts/daily")]
+    assert lice == [("automatic", "standard"), ("automatic", "reporting")]
+    assert [one.params["daypart"] for one in api.calls("cages/1/scene-labels")] == ["day", "night"]
+
+
+def test_the_script_to_copy_is_the_packaged_one_and_fetches_nothing_it_leaves_out(
+    api: FakeOptoscale, tmp_path: Path, monkeypatch
+):
+    script = (PACKAGE / "examples" / "daily_load.py").read_text()
+    assert _readme_example("LEFT_OUT") == script
+
+    _use(tmp_path, CONFIG)
+    monkeypatch.chdir(tmp_path)
+    made: dict = {}
+    with dlt_project(tmp_path, monkeypatch):
+        exec(script, made)  # noqa: S102
+    assert made["LEFT_OUT"] <= set(source().resources), "a misspelled table is loaded"
     assert not api.calls("locations/10/lice-counts/weekly")
-    assert not [one for one in api.requests if one.path.startswith("fish-groups/")]
+    assert not api.calls("fish-groups/7/biomass/daily")
+    assert {one.params.get("granularity") for one in api.calls("cages/1/behavior")} == {"hourly"}
     assert {one.params["count_type"] for one in api.calls("cages/1/lice-counts/daily")} == {"automatic"}
-    assert {one.params["daypart"] for one in api.calls("cages/1/scene-labels")} == {"day", "night"}
