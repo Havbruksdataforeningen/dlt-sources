@@ -22,6 +22,7 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 
 ## Where the document is wrong or silent
 
+- `available-data` refuses a range of more than 31 days, both days counted: `400` with "Date range exceeds maximum of 31 days". The document states no limit. Seen live on 2026-12-18.
 - `harvest_data` is declared as a list of `HarvestDayDto`. Its own example is a list of `HarvestDataDto`.
 - `fish_groups` on a cage in `available-data` is declared as a list of lists. Its description is of one list.
 - `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The source takes the only list in the first, and `data` in the other two, as on the cage's routes. Anything else fails the run.
@@ -29,7 +30,6 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 ## To confirm live
 
 - The three undocumented shapes, and the two contradictions above.
-- Whether `available-data` answers from 2015 in one request.
 - Whether a nightly recalculation moves `updated_at` on estimates whose values did not change. Under SCD2 that gives every day a new version.
 - What `daypart=all` answers on the biomass routes: one value for the whole day, or the records of both dayparts. And whether a record's own `daypart`, `count_type` and `reporting_type` are always what was asked for: the source writes what was asked for.
 - What `date` is on a weekly lice count, and whether the current week is included.
