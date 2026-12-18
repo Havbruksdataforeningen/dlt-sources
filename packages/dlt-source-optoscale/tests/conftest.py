@@ -71,6 +71,14 @@ def _corrected(spec: dict[str, Any]) -> dict[str, Any]:
     groups["items"] = groups["items"]["items"]
     reports = schemas["HarvestReportByCageResponseDto"]["properties"]["harvest_data"]
     reports["items"] = {"$ref": "#/components/schemas/HarvestDataDto"}
+    for listing, name, single in (
+        ("CagesListResponseDto", "cages", "CageWithAccessLevelDto"),
+        ("LocationsListResponseDto", "locations", "LocationResponseDto"),
+    ):
+        record = copy.deepcopy(schemas[single])
+        del record["properties"]["accessLevel"]
+        record["required"] = [field for field in record.get("required", []) if field != "accessLevel"]
+        schemas[listing]["properties"][name]["items"] = record
     return spec
 
 
@@ -82,6 +90,11 @@ def resolve(schema: dict[str, Any]) -> dict[str, Any]:
         ref = schema["$ref"] if "$ref" in schema else schema["allOf"][0]["$ref"]
         schema = SPEC["components"]["schemas"][ref.rsplit("/", 1)[-1]]
     return schema
+
+
+def _listed(record: dict[str, Any]) -> dict[str, Any]:
+    """A list route's record, live: its own route's record without the access level."""
+    return {key: value for key, value in record.items() if key != "accessLevel"}
 
 
 def example(name: str, /, **values: Any) -> dict[str, Any]:
@@ -224,14 +237,14 @@ class FakeOptoscale:
         }
 
     def _cages(self, params: dict[str, str]) -> dict[str, Any]:
-        cages = [example("CageDto", id=cage, name=f"Pen {cage}") for cage in self.cages]
+        cages = [_listed(self._cage(cage, params)) for cage in self.cages]
         return {"accessLevel": "client", "totalCages": len(cages), "cages": cages}
 
     def _cage(self, cage: int, params: dict[str, str]) -> dict[str, Any]:
         return example("CageWithAccessLevelDto", cage_id=cage, name=f"Pen {cage}")
 
     def _locations(self, params: dict[str, str]) -> dict[str, Any]:
-        return {"accessLevel": "client", "totalLocations": 1, "locations": [example("LocationDto", id=10)]}
+        return {"accessLevel": "client", "totalLocations": 1, "locations": [_listed(self._location(10, params))]}
 
     def _location(self, location: int, params: dict[str, str]) -> dict[str, Any]:
         return example("LocationResponseDto", location_id=location)

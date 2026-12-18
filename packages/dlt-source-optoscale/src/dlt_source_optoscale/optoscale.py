@@ -204,8 +204,8 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
             merge_key=[f"{owner}_id", *series.options] if series.whole else key,
         )
 
-    def register(listing: str, key: str, listed_as: str = "id") -> DltResource:
-        """Every record of a list route, with what its own route adds.
+    def register(listing: str, key: str, *, detail: bool = False) -> DltResource:
+        """Every record of a list route, with what its own route adds when it adds something (`detail`).
 
         Merged on its id, a changed record gets a new version and one Optoscale no longer lists stays open.
         Merged as a whole table, that one is closed.
@@ -213,9 +213,12 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
 
         def rows() -> Iterator[TDataItems]:
             for listed in get(listing)[listing]:
-                detail = get(f"{listing}/{listed[listed_as]}")
+                if not detail:
+                    yield listed
+                    continue
+                more = get(f"{listing}/{listed[key]}")
                 # The access level is the key's, not the record's.
-                yield {**listed, **{k: v for k, v in detail.items() if k not in {"accessLevel", "access_level"}}}
+                yield {**listed, **{k: v for k, v in more.items() if k not in {"accessLevel", "access_level"}}}
 
         merge_key = [] if close_unlisted else key
         return dlt.resource(rows, name=listing, write_disposition=SCD2, primary_key=key, merge_key=merge_key)
@@ -295,7 +298,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         available_data,
         register("cages", "cage_id"),
         register("locations", "location_id"),
-        register("bioscopes", "bioscope_id", listed_as="bioscope_id"),
+        register("bioscopes", "bioscope_id", detail=True),
         cage_fish_groups,
         cage_biomass_daily_estimates,
         *(measurements(owner, series) for series in SERIES for owner in series.owners),

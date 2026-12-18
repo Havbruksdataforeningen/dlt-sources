@@ -23,6 +23,7 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 ## Where the document is wrong or silent
 
 - `available-data` refuses a range of more than 31 days, both days counted: `400` with "Date range exceeds maximum of 31 days". The document states no limit. Seen live on 2026-12-18.
+- `GET /cages` and `GET /locations` list each record as their own routes answer it, with `cage_id` and `location_id`, not `CageDto` and `LocationDto` with `id`. Seen live on 2026-12-18, so the source asks only the lists.
 - `harvest_data` is declared as a list of `HarvestDayDto`. Its own example is a list of `HarvestDataDto`.
 - `fish_groups` on a cage in `available-data` is declared as a list of lists. Its description is of one list.
 - `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The source takes the only list in the first, and `data` in the other two, as on the cage's routes. Anything else fails the run.

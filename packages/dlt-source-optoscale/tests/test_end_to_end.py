@@ -17,7 +17,7 @@ def test_a_run_fills_every_table(api: FakeOptoscale):
 
     loaded = {table: query(pipeline, f"SELECT COUNT(*) FROM {table}")[0][0] for table in source().resources}
     assert all(loaded.values()), loaded
-    assert len(open_rows(pipeline, "cages", "id")) == 2
+    assert len(open_rows(pipeline, "cages", "cage_id")) == 2
     for table in MEASUREMENTS:
         assert loaded[table] == 3, f"{table}: a row per day until a consumer asks for more"
 
@@ -42,7 +42,7 @@ def test_nothing_but_get_is_sent(api: FakeOptoscale):
 def test_a_cage_without_data_costs_no_measurement_request(api: FakeOptoscale):
     run(make_pipeline("no_fish_yet"), source())
     asked = {one.path for one in api.requests if one.path.startswith("cages/2")}
-    assert asked == {"cages/2", "cages/2/fish-groups"}
+    assert asked == {"cages/2/fish-groups"}
 
 
 def test_available_data_is_asked_once(api: FakeOptoscale):
@@ -62,7 +62,7 @@ def test_a_key_that_reads_no_cages_closes_nothing(api: FakeOptoscale):
     run(pipeline, source(), "cages", "cage_health")
     api.cages = {}
     run(pipeline, source(), "cages", "cage_health")
-    assert len(open_rows(pipeline, "cages", "id")) == 2
+    assert len(open_rows(pipeline, "cages", "cage_id")) == 2
     assert len(open_rows(pipeline, "cage_health", "day")) == 3
 
 
