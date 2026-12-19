@@ -3,9 +3,10 @@
 Endpoints, params and record shapes: https://api.optoscale.no/external-api/docs, committed as
 `specs/openapi.json`. Only `GET` is ever sent.
 
-`GET /access-control/available-data` is asked once per run. It names every cage and fish group the key
-reads and the days each has data for, and every other request follows from it: nothing is asked for a cage
-without a licence, and no start date has to be configured.
+`GET /access-control/available-data` names every cage and fish group the key reads and the days each has
+data for, and every other request follows from it: nothing is asked for a cage without a licence, and no
+start date has to be configured. It answers 31 days at a time, so a run asks for the latest 31 and adds them
+to the days the source state holds. The days before are asked for once, and again when there is reason to.
 
 Optoscale rewrites the past when a camera is moved or data is corrected, so every table is SCD2. A series
 is read whole in every run and merged on its cage or fish group, and on the options it was asked with: a
@@ -15,8 +16,7 @@ its latest days and is merged on what identifies a record, so a day taken away s
 """
 
 from collections.abc import Iterator, Sequence
-from datetime import date, timedelta
-from functools import cache
+from datetime import UTC, date, datetime, timedelta
 from itertools import product
 from typing import Any, NamedTuple
 
@@ -82,6 +82,11 @@ SERIES = (
 # fmt: on
 
 
+def _today() -> date:
+    """The last day `available-data` answers for: today in UTC."""
+    return datetime.now(UTC).date()
+
+
 def _requests(options: dict[str, str], **chosen: Options) -> list[dict[str, str]]:
     """The query params of each request: every combination of the values chosen."""
     if misplaced := sorted(name for name, values in chosen.items() if values is not None and name not in options):
@@ -109,7 +114,8 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         api_password: The API password, which Optoscale also calls the access key.
         base_url: The API root.
         initial_date: The earliest day to look for data (YYYY-MM-DD). What is read starts where
-            `available-data` says each cage's data does, so this only has to be early enough.
+            `available-data` says each cage's data does, so this only has to be early enough. The first run
+            asks for every 31 days back to it, and so does the first run after it is moved earlier.
         request_max_attempts: Attempts per request before a `429`, a `5xx` or no answer is raised.
         request_max_retry_delay: Longest wait between attempts, in seconds. A `429` says how long to
             wait in `Retry-After`; a delay shorter than that asks again too early.
@@ -117,6 +123,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
             lists, for when its list is your authority on what exists. Left out, that version stays open.
     """
     dlt.current.source_schema().update_preferred_types({TSimpleRegex(name): "double" for name in DECIMALS})
+    initial = date.fromisoformat(initial_date)
     client = RESTClient(
         base_url=base_url,
         auth=HttpBasicAuth(str(api_user_id), api_password),
@@ -136,23 +143,53 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
             )
         return response.json()
 
-    @cache
-    def sites() -> list[dict[str, Any]]:
-        params = {"from_date": initial_date, "include_fish_groups": "true"}
-        return get("access-control/available-data", params)["locations"]
+    asked: dict[str, Any] = {}  # the source state of the run under way, and the sites it was answered
 
-    @cache
+    def sites() -> list[dict[str, Any]]:
+        """The sites, cages and fish groups of the latest 31 days, the widest range `available-data` answers.
+
+        Asked once per run. The days of every answer are added to those in the source state. The 31 days
+        before, and so on back to `initial_date`, are asked for on a first run, after `initial_date` is moved
+        earlier, and when the latest days name a cage or fish group for the first time.
+        """
+        state = dlt.current.source_state()
+        if asked.get("state") is state:
+            return asked["sites"]
+        stored = state.setdefault("available_days", {owner: {} for owner in ROUTES})
+
+        def ask(first: date, last: date) -> list[dict[str, Any]]:
+            params = {"from_date": first.isoformat(), "to_date": last.isoformat(), "include_fish_groups": "true"}
+            answer = get("access-control/available-data", params)["locations"]
+            for cage in [cage for site in answer for cage in site["cages"]]:
+                for owner, one in [("cage", cage), *(("fish_group", group) for group in cage.get("fish_groups", []))]:
+                    days = stored[owner].setdefault(str(one[f"{owner}_id"]), {})
+                    for module, available in one["available_data"].items():
+                        for span in available["query_ranges"]:
+                            first, last = days.get(module, (span["from_date"], span["to_date"]))
+                            days[module] = [min(first, span["from_date"]), max(last, span["to_date"])]
+            return answer
+
+        named = sum(map(len, stored.values()))
+        last = _today()
+        first = max(last - timedelta(days=30), initial)
+        latest = ask(first, last)
+        looked_from = state.get("available_days_from", date.max.isoformat())
+        if sum(map(len, stored.values())) > named or initial.isoformat() < looked_from:
+            while first > initial:
+                first, last = max(first - timedelta(days=31), initial), first - timedelta(days=1)
+                ask(first, last)
+            state["available_days_from"] = initial.isoformat()
+        asked.update(state=state, sites=latest)
+        return latest
+
     def available_days(owner: str, module: str) -> dict[int, tuple[date, date]]:
-        """First and last day with data, per cage or fish group that has any. A fish group's stays are joined."""
-        days: dict[int, tuple[date, date]] = {}
-        for site in sites():
-            for cage in site["cages"]:
-                for one in [cage] if owner == "cage" else cage.get("fish_groups", []):
-                    for span in one["available_data"][module]["query_ranges"]:
-                        first, last = date.fromisoformat(span["from_date"]), date.fromisoformat(span["to_date"])
-                        known = days.get(one[f"{owner}_id"], (first, last))
-                        days[one[f"{owner}_id"]] = (min(first, known[0]), max(last, known[1]))
-        return days
+        """First and last day with data, per cage or fish group that has had any in this run or an earlier one."""
+        sites()
+        return {
+            int(owner_id): (date.fromisoformat(days[module][0]), date.fromisoformat(days[module][1]))
+            for owner_id, days in dlt.current.source_state()["available_days"][owner].items()
+            if module in days
+        }
 
     def read(
         owner: str, series: _Series, owner_id: int, first: date, last: date, requests: Sequence[dict[str, str]] = ({},)

@@ -55,7 +55,7 @@ pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset
 print(pipeline.run(source.with_resources(*source.resources.keys() - LEFT_OUT)))
 ```
 
-The first run loads everything there is. No start date is needed: the API says where each cage's data begins.
+The first run loads everything there is. No start date is needed: the API says where each cage's data begins. It says so for 31 days at a time, so the first run starts by asking about every 31 days back to 2015, some 140 requests, and the pipeline remembers the answers.
 
 ## What it loads
 
@@ -64,7 +64,7 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 | Table | One row per | Read each run |
 |---|---|---|
 | `access_info` | key: what it may read. Replaced | whole |
-| `available_data` | cage: the days it has data for, per kind of data. Replaced | whole |
+| `available_data` | cage: the days it has data for in the latest 31 days, per kind of data. Replaced | whole |
 | `cages` | cage | whole |
 | `locations` | site | whole |
 | `bioscopes` | camera, with where it has been | whole |
@@ -83,10 +83,11 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 | `harvest_reports` | harvest report | whole |
 | `smolt_reports` | smolt report | whole |
 
-Five things worth knowing before your first query:
+Six things worth knowing before your first query:
 
 - **A cage, a site or a camera that Optoscale stops listing keeps its last version**, still open, and a changed one gets a new version. Is Optoscale's list your authority on what exists? Set `close_unlisted`, and the one no longer listed is closed.
 - **A measurement table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
+- **Which days a cage or fish group has data for is asked about the latest 31 days, and remembered.** One that is no longer named, as a fish group that has left its cage, is still read for the days remembered. Not seen: days that appear more than 31 days back for a cage or fish group the pipeline already knows, as when a licence is extended backwards. Move `initial_date` a day earlier, and the next run asks about every day again.
 - **Biomass, lice and scene labels come in variants, and you get the API's own default**: biomass by day, scene labels for day and night together, and lice as Optoscale's rolling average by the farmers' method. [Ask for more](#loading-less-or-more) and a day has a row per variant, so filter on it.
 - **A cage row carries the `fish_group_id` that was in the cage**, and null on the days the group arrived or left. The fish-group tables follow the group across cages instead, and have no rows on those days.
 - **`bioscopes` gets a version per camera in every run**, since it holds when the camera was last alive.
@@ -119,7 +120,7 @@ What Optoscale's description of the API says can be calculated from something el
 
 | Param | What to know |
 |---|---|
-| `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. |
+| `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. The first run asks which days have data back to it, 31 days at a time. So does the first run after you move it earlier. Moved later, it changes nothing for what the pipeline already knows. |
 | `from_date`, `to_date` | On the hourly tables and the weight distributions. A window to read instead of the latest days, both days included. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
 | `lookback_days` | On the same tables. How far before the last day it has read a run starts. 12 or 28 when left out, which makes a daily run one request. |
 | `count_type`, `reporting_type` | On the daily lice tables. `automatic` or `estimated`, and `standard` or `reporting`: one value or a list. `estimated` and `reporting` when left out. |
@@ -144,7 +145,7 @@ for table in source.resources.values():
 
 ## Run time
 
-After the first, a run that loads every table makes about 12 requests per cage with data and 10 per fish group, and Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
+After the first, a run that loads every table makes about 12 requests per cage with data and 10 per fish group, and one to ask which days there are. The first run asks that some 140 times, for every 31 days back to 2015, and so does a run that meets a cage or fish group for the first time. Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
 
 ## Compatibility
 

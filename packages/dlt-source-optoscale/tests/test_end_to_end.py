@@ -45,11 +45,6 @@ def test_a_cage_without_data_costs_no_measurement_request(api: FakeOptoscale):
     assert asked == {"cages/2/fish-groups"}
 
 
-def test_available_data_is_asked_once(api: FakeOptoscale):
-    run(make_pipeline("one_question"), source())
-    assert len(api.calls("access-control/available-data")) == 1
-
-
 def test_cameras_before_fish_load_the_registers_and_nothing_else(api: FakeOptoscale):
     api.with_data, api.stays = set(), {}
     pipeline = make_pipeline("before_stocking")

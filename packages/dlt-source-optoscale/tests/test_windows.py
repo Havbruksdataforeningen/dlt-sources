@@ -1,4 +1,4 @@
-"""Which days each series asks for."""
+"""Which days `available-data` is asked for, and which days each series then asks for."""
 
 from datetime import date, timedelta
 
@@ -8,6 +8,93 @@ from tests.conftest import TODAY, FakeOptoscale, make_pipeline, open_rows, query
 
 HOURLY = "cage_behavior_hourly"
 PATH = "cages/1/behavior"
+
+INDEX = "access-control/available-data"
+LATEST = ("2026-11-17", "2026-12-17")
+SINCE = date(2025, 1, 1)
+"""An `initial_date` before the fake's longest history, 716 days and so 24 windows before `TODAY`."""
+
+
+def _days(windows: list[tuple[str, str]]) -> list[int]:
+    return [(date.fromisoformat(last) - date.fromisoformat(first)).days + 1 for first, last in windows]
+
+
+def _history(api: FakeOptoscale, pipeline_name: str, initial_date: date = SINCE):
+    """A pipeline that has run once, over a history longer than `available-data` answers at a time."""
+    api.first = TODAY - timedelta(days=399)
+    pipeline = make_pipeline(pipeline_name)
+    run(pipeline, source(initial_date=initial_date.isoformat()), "cage_health", "fish_group_health")
+    return pipeline
+
+
+def test_a_first_run_asks_for_every_31_days_back_to_the_initial_date(api: FakeOptoscale):
+    _history(api, "first")
+
+    windows = api.windows(INDEX)
+    assert (windows[0], windows[-1][0]) == (LATEST, SINCE.isoformat())
+    assert max(_days(windows)) == 31, "the API refuses more"
+    assert sum(_days(windows)) == (TODAY - SINCE).days + 1, "every day is asked for once"
+    for path in ("cages/1/health", "fish-groups/7/health"):
+        assert api.windows(path)[0][0] == api.first.isoformat(), "read from the first day, 400 days back"
+
+
+def test_the_next_run_asks_for_the_latest_31_days_and_still_reads_from_the_first_day(api: FakeOptoscale):
+    pipeline = _history(api, "next")
+    api.requests.clear()
+    run(pipeline, source(initial_date=SINCE.isoformat()), "cage_health")
+
+    assert api.windows(INDEX) == [LATEST]
+    assert api.windows("cages/1/health")[0][0] == api.first.isoformat()
+
+
+def test_a_cage_with_no_data_in_the_latest_31_days_is_still_read(api: FakeOptoscale):
+    pipeline = _history(api, "fallow")
+    api.today = TODAY + timedelta(days=40)
+    api.requests.clear()
+    run(pipeline, source(initial_date=SINCE.isoformat()), "cage_health")
+
+    assert api.windows(INDEX) == [("2026-12-27", "2027-01-26")]
+    assert len(open_rows(pipeline, "cage_health", "day")) == 400
+
+
+def test_a_source_run_in_a_second_pipeline_asks_again(api: FakeOptoscale):
+    loaded = source(initial_date=SINCE.isoformat())
+    for name in ("one", "another"):
+        pipeline = make_pipeline(name)
+        run(pipeline, loaded.with_resources("cage_health"))
+        assert len(open_rows(pipeline, "cage_health", "day")) == 3
+    assert len(api.windows(INDEX)) == 2 * 24
+
+
+@pytest.mark.parametrize("new", ["cage", "fish group"])
+def test_a_new_cage_or_fish_group_is_looked_for_back_to_the_initial_date(api: FakeOptoscale, new: str):
+    pipeline = _history(api, "new")
+    if new == "cage":
+        api.cages[3] = 10
+        api.with_data.add(3)
+    else:
+        api.stays[8] = 1
+    path = "cages/3/health" if new == "cage" else "fish-groups/8/health"
+    api.requests.clear()
+    run(pipeline, source(initial_date=SINCE.isoformat()), "cage_health", "fish_group_health")
+
+    assert len(api.windows(INDEX)) == 24
+    assert api.windows(path)[0][0] == api.first.isoformat()
+
+
+def test_an_earlier_initial_date_is_looked_back_to_and_a_later_one_changes_nothing(api: FakeOptoscale):
+    pipeline = _history(api, "earlier", initial_date=TODAY - timedelta(days=100))
+    assert api.windows("cages/1/health")[0][0] == "2026-09-08", "the initial date, 100 days back"
+
+    api.requests.clear()
+    run(pipeline, source(initial_date=SINCE.isoformat()), "cage_health")
+    assert api.windows(INDEX)[-1][0] == SINCE.isoformat()
+    assert api.windows("cages/1/health")[0][0] == api.first.isoformat()
+
+    api.requests.clear()
+    run(pipeline, source(initial_date=(TODAY - timedelta(days=50)).isoformat()), "cage_health")
+    assert api.windows(INDEX) == [LATEST]
+    assert api.windows("cages/1/health")[0][0] == api.first.isoformat()
 
 
 def test_a_long_history_is_split_at_what_the_api_answers(api: FakeOptoscale):
@@ -42,12 +129,12 @@ def test_days_missed_are_caught_up(api: FakeOptoscale):
     assert len(open_rows(pipeline, HOURLY, "timestamp")) == 101
 
 
-def test_a_licence_extended_backwards_is_read_from_its_new_start(api: FakeOptoscale):
+def test_a_licence_extended_backwards_is_read_from_its_new_start_inside_the_latest_31_days(api: FakeOptoscale):
     pipeline = make_pipeline("backwards")
     run(pipeline, source(), HOURLY)
     api.first = TODAY - timedelta(days=50)
     run(pipeline, source(), HOURLY)
-    assert len(open_rows(pipeline, HOURLY, "timestamp")) == 51
+    assert len(open_rows(pipeline, HOURLY, "timestamp")) == 31, "the days before are not asked about"
 
 
 def test_a_correction_inside_the_window_gets_a_version_and_closes_only_its_own_day(api: FakeOptoscale):
@@ -81,7 +168,7 @@ def test_a_fish_groups_stays_are_joined(api: FakeOptoscale):
     def moved(params: dict[str, str]) -> dict:
         answer = original(params)
         first, second = answer["locations"][0]["cages"]
-        second["fish_groups"] = [{**first["fish_groups"][0], "from_date": "2026-12-16"}]
+        second["fish_groups"] = [{**group, "from_date": "2026-12-16"} for group in first["fish_groups"]]
         return answer
 
     api._available_data = moved  # type: ignore[method-assign]
@@ -95,7 +182,7 @@ def test_a_fish_groups_stays_are_joined(api: FakeOptoscale):
 )
 def test_weekly_lice_include_the_current_week(api: FakeOptoscale, last: date, weeks: tuple[str, str]):
     """`to_week` is exclusive, and 2026 has a week 53."""
-    api.last = last
+    api.today = api.last = last
     run(make_pipeline("weekly"), source(), "lice_counts_weekly")
     (call,) = api.calls("locations/10/lice-counts/weekly")
     assert (call.params["from_week"], call.params["to_week"]) == weeks

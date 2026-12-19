@@ -12,7 +12,8 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 
 ## What decides what the source does
 
-- **`available-data` is the index.** It names every cage and, with `include_fish_groups=true`, every fish group, with the days each has for every kind of data. There has been no route that lists fish groups since 3.5.0.
+- **`available-data` is the index.** It names every cage and, with `include_fish_groups=true`, every fish group whose stay overlaps the range asked for, with the days each has for every kind of data. There has been no route that lists fish groups since 3.5.0.
+- **It answers 31 days at a time**, and only the days inside them. So a run asks for the latest 31, ending today in UTC, and adds them to the first and last day the source state holds per cage, fish group and kind of data. The 31 days before, and so on back to `initial_date`, are asked for on a first run, after `initial_date` is moved earlier, and when the latest days name a cage or fish group for the first time. Days that appear further back for one already known are not seen.
 - **The past is rewritten** when a camera is moved or data is corrected. `biomass/daily-estimates/sync` announces it in `partial_replace`; no other route does.
 - **`biomass/daily-estimates/sync` without `since` answers a cage's whole history**, in one response.
 - **Widest window:** 365 days on the daily routes that state one, 14 on the hourly, 30 recommended for weight distributions. The daily lice, health and fish-group biomass routes state none, and the source asks for 365.
@@ -27,11 +28,12 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 - A weekly lice count, `DailyLiceDataDto` like a daily one, has `date` null, where the document makes it required. The source identifies it by `week`. Seen live on 2026-12-19.
 - `harvest_data` is declared as a list of `HarvestDayDto`. Its own example is a list of `HarvestDataDto`.
 - `fish_groups` on a cage in `available-data` is declared as a list of lists. Its description is of one list.
-- `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The source takes the only list in the first, and `data` in the other two, as on the cage's routes. Anything else fails the run.
+- `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The first answers a list of stays, and the other two `data`, as on the cage's routes. Seen live on 2026-12-19.
 
 ## To confirm live
 
-- The three undocumented shapes, and the two contradictions above.
+- The contradictions above about `harvest_data` and `fish_groups`.
+- What a route answers for a cage or fish group that `available-data` no longer names. The source goes on asking for the days it has stored: right for a fish group whose stay has ended, and a refused request, which fails the run, for one the key has stopped reading.
 - Whether a nightly recalculation moves `updated_at` on estimates whose values did not change. Under SCD2 that gives every day a new version.
 - What `daypart=all` answers on the biomass routes: one value for the whole day, or the records of both dayparts. And whether a record's own `daypart`, `count_type` and `reporting_type` are always what was asked for: the source writes what was asked for.
 - Whether a weekly lice count of the current week is included.

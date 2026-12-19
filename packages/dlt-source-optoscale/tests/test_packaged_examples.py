@@ -27,8 +27,8 @@ def test_the_examples_supply_everything_the_source_needs(api: FakeOptoscale, tmp
     _use(tmp_path, CONFIG)
     with dlt_project(tmp_path, monkeypatch):
         run(make_pipeline("from_examples"), optoscale_source(), "access_info", "available_data")
-    (call,) = api.calls("access-control/available-data")
-    assert call.params["from_date"] == "2015-01-01"
+    asked = api.windows("access-control/available-data")
+    assert (len(asked), asked[-1][0]) == (141, "2015-01-01"), "a first run, 31 days at a time"
 
 
 def test_the_commented_settings_reach_their_resources(api: FakeOptoscale, tmp_path: Path, monkeypatch):

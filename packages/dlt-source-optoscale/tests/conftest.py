@@ -28,7 +28,7 @@ from jsonschema import Draft202012Validator
 from requests.adapters import HTTPAdapter
 from requests.models import PreparedRequest, Response
 
-from dlt_source_optoscale import optoscale_source
+from dlt_source_optoscale import optoscale, optoscale_source
 
 SPEC = json.loads((Path(__file__).parent.parent / "specs" / "openapi.json").read_text())
 PREFIX = "/external-api/v3/"
@@ -138,6 +138,7 @@ class Recorded:
 class FakeOptoscale:
     """A world of cages 1 and 2 at site 10. Fish group 7 is in cage 1; cage 2 has a camera and no fish yet."""
 
+    today: date = TODAY
     first: date = TODAY - timedelta(days=2)
     last: date = TODAY
     cages: dict[int, int] = field(default_factory=lambda: {1: 10, 2: 10})
@@ -196,11 +197,13 @@ class FakeOptoscale:
         info = {"accessLevel": "client", "clientId": 3, "allowedLocationIds": [], "allowedCageIds": []}
         return {"accessLevel": "client", "clientId": 3, "accessControlInfo": info}
 
-    def _modules(self, has_data: bool, left_out: set[str]) -> dict[str, Any]:  # noqa: FBT001
-        span = {"from_date": self.first.isoformat(), "to_date": self.last.isoformat()}
+    def _modules(self, cage: int, left_out: set[str], window: tuple[date, date]) -> dict[str, Any]:
+        """The days with data, live: only those of the window asked for."""
+        first, last = max(self.first, window[0]), min(self.last, window[1])
+        span = {"from_date": first.isoformat(), "to_date": last.isoformat()}
         return {
             module: {"available": True, "query_ranges": [span]}
-            if has_data and module not in left_out
+            if cage in self.with_data and first <= last and module not in left_out
             else {
                 "available": False,
                 "query_ranges": [],
@@ -211,13 +214,14 @@ class FakeOptoscale:
 
     def _available_data(self, params: dict[str, str]) -> dict[str, Any]:
         assert params["include_fish_groups"] == "true"
+        window = date.fromisoformat(params["from_date"]), date.fromisoformat(params["to_date"])
         cages = [
             {
                 "cage_id": cage,
                 "name": f"Pen {cage}",
                 "external_id": None,
                 "external_name": None,
-                "available_data": self._modules(cage in self.with_data, set()),
+                "available_data": self._modules(cage, set(), window),
                 "fish_groups": [
                     {
                         "fish_group_id": group,
@@ -225,10 +229,10 @@ class FakeOptoscale:
                         "status": "active",
                         "from_date": self.first.isoformat(),
                         "to_date": None,
-                        "available_data": self._modules(cage in self.with_data, NOT_FOR_FISH_GROUPS),
+                        "available_data": self._modules(cage, NOT_FOR_FISH_GROUPS, window),
                     }
                     for group, home in self.stays.items()
-                    if home == cage
+                    if home == cage and self.first <= window[1]  # a stay that overlaps the window
                 ],
             }
             for cage in self.cages
@@ -236,7 +240,7 @@ class FakeOptoscale:
         site = {"location_id": 10, "name": "Site A", "aquaculture_site_id": 1001, "cages": cages}
         return {
             "access_level": "client",
-            "date_range": {"from": params["from_date"], "to": TODAY.isoformat()},
+            "date_range": {"from": params["from_date"], "to": params["to_date"]},
             "locations": [site],
         }
 
@@ -363,6 +367,13 @@ class FakeOptoscale:
         credentials = b64encode(f"{USER_ID}:{PASSWORD}".encode()).decode()
         if prepared.headers.get("Authorization") != f"Basic {credentials}":
             return _response(prepared, 401, {"message": "Unauthorized", "statusCode": 401})
+        if path == "access-control/available-data":  # live: 31 days at most, both counted
+            first, last = (
+                date.fromisoformat(params["from_date"]),
+                date.fromisoformat(params.get("to_date", "9999-12-31")),
+            )
+            if (last - first).days >= 31:
+                return _response(prepared, 400, {"message": "Date range exceeds maximum of 31 days", "statusCode": 400})
         template, body = self.answer(path, params)
         _validate(template, params, body)
         return _response(prepared, 200, body)
@@ -394,8 +405,9 @@ def _response(prepared: PreparedRequest, status: int, payload: Any, headers: dic
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> FakeOptoscale:
-    """The fake, for every `requests` session in the process. Sleeping is recorded, never done."""
+    """The fake, for every `requests` session in the process. Sleeping is recorded, never done, and today is its."""
     fake = FakeOptoscale()
+    monkeypatch.setattr(optoscale, "_today", lambda: fake.today)
     monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kwargs: fake.send(request))
     monkeypatch.setattr(time, "sleep", fake.slept.append)
     return fake

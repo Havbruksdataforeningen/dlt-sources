@@ -2,7 +2,8 @@
 # Nothing here is required: these are the defaults.
 
 [sources.optoscale]
-# The earliest day to look for data. Each cage is read from where its own data starts.
+# The earliest day to look for data. Each cage is read from where its own data starts. The first run
+# asks which days have data back to this day, 31 days at a time, and so does a run after it is moved earlier.
 initial_date = "2015-01-01"
 
 # A cage, a site or a camera that Optoscale no longer lists keeps its last version open. Is Optoscale's
