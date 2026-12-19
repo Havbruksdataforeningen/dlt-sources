@@ -33,7 +33,6 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 ## To confirm live
 
 - The contradictions above about `harvest_data` and `fish_groups`.
-- What a route answers for a cage or fish group that `available-data` no longer names. The source goes on asking for the days it has stored: right for a fish group whose stay has ended, and a refused request, which fails the run, for one the key has stopped reading.
 - Whether a nightly recalculation moves `updated_at` on estimates whose values did not change. Under SCD2 that gives every day a new version.
 - What `daypart=all` answers on the biomass routes: one value for the whole day, or the records of both dayparts. And whether a record's own `daypart`, `count_type` and `reporting_type` are always what was asked for: the source writes what was asked for.
 - Whether a weekly lice count of the current week is included.

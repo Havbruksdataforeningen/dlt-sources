@@ -143,7 +143,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
             )
         return response.json()
 
-    asked: dict[str, Any] = {}  # the source state of the run under way, and the sites it was answered
+    asked: dict[str, Any] = {}  # the source state of the run under way, its sites, and what its answers named
 
     def sites() -> list[dict[str, Any]]:
         """The sites, cages and fish groups of the latest 31 days, the widest range `available-data` answers.
@@ -156,12 +156,14 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
         if asked.get("state") is state:
             return asked["sites"]
         stored = state.setdefault("available_days", {owner: {} for owner in ROUTES})
+        named: dict[str, set[str]] = {owner: set() for owner in ROUTES}
 
         def ask(first: date, last: date) -> list[dict[str, Any]]:
             params = {"from_date": first.isoformat(), "to_date": last.isoformat(), "include_fish_groups": "true"}
             answer = get("access-control/available-data", params)["locations"]
             for cage in [cage for site in answer for cage in site["cages"]]:
                 for owner, one in [("cage", cage), *(("fish_group", group) for group in cage.get("fish_groups", []))]:
+                    named[owner].add(str(one[f"{owner}_id"]))
                     days = stored[owner].setdefault(str(one[f"{owner}_id"]), {})
                     for module, available in one["available_data"].items():
                         for span in available["query_ranges"]:
@@ -169,26 +171,29 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                             days[module] = [min(first, span["from_date"]), max(last, span["to_date"])]
             return answer
 
-        named = sum(map(len, stored.values()))
+        known = sum(map(len, stored.values()))
         last = _today()
         first = max(last - timedelta(days=30), initial)
         latest = ask(first, last)
         looked_from = state.get("available_days_from", date.max.isoformat())
-        if sum(map(len, stored.values())) > named or initial.isoformat() < looked_from:
+        if sum(map(len, stored.values())) > known or initial.isoformat() < looked_from:
             while first > initial:
                 first, last = max(first - timedelta(days=31), initial), first - timedelta(days=1)
                 ask(first, last)
             state["available_days_from"] = initial.isoformat()
-        asked.update(state=state, sites=latest)
+        asked.update(state=state, sites=latest, named=named)
         return latest
 
     def available_days(owner: str, module: str) -> dict[int, tuple[date, date]]:
-        """First and last day with data, per cage or fish group that has had any in this run or an earlier one."""
+        """First and last day with data, in this run or an earlier one, per cage or fish group this run's answers name.
+
+        One no answer names, as a cage the key no longer reads, is not asked for, and its rows stay as they are.
+        """
         sites()
         return {
             int(owner_id): (date.fromisoformat(days[module][0]), date.fromisoformat(days[module][1]))
             for owner_id, days in dlt.current.source_state()["available_days"][owner].items()
-            if module in days
+            if module in days and owner_id in asked["named"][owner]
         }
 
     def read(

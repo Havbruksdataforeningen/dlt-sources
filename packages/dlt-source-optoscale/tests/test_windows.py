@@ -66,6 +66,17 @@ def test_a_source_run_in_a_second_pipeline_asks_again(api: FakeOptoscale):
     assert len(api.windows(INDEX)) == 2 * 24
 
 
+def test_a_cage_the_key_stops_reading_is_not_asked_for_and_its_rows_stay(api: FakeOptoscale):
+    pipeline = _history(api, "lost")
+    del api.cages[1]
+    api.requests.clear()
+    run(pipeline, source(initial_date=SINCE.isoformat()), "cage_health", "fish_group_health")
+
+    assert not api.windows("cages/1/health")
+    assert not api.windows("fish-groups/7/health"), "its fish group is named under it"
+    assert len(open_rows(pipeline, "cage_health", "day")) == 400
+
+
 @pytest.mark.parametrize("new", ["cage", "fish group"])
 def test_a_new_cage_or_fish_group_is_looked_for_back_to_the_initial_date(api: FakeOptoscale, new: str):
     pipeline = _history(api, "new")
