@@ -24,6 +24,7 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 
 - `available-data` refuses a range of more than 31 days, both days counted: `400` with "Date range exceeds maximum of 31 days". The document states no limit. Seen live on 2026-12-18.
 - `GET /cages` and `GET /locations` list each record as their own routes answer it, with `cage_id` and `location_id`, not `CageDto` and `LocationDto` with `id`. Seen live on 2026-12-18, so the source asks only the lists.
+- A weekly lice count, `DailyLiceDataDto` like a daily one, has `date` null, where the document makes it required. The source identifies it by `week`. Seen live on 2026-12-19.
 - `harvest_data` is declared as a list of `HarvestDayDto`. Its own example is a list of `HarvestDataDto`.
 - `fish_groups` on a cage in `available-data` is declared as a list of lists. Its description is of one list.
 - `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The source takes the only list in the first, and `data` in the other two, as on the cage's routes. Anything else fails the run.
@@ -33,7 +34,7 @@ Refresh it with `curl` against its URL and run the tests: they name a route that
 - The three undocumented shapes, and the two contradictions above.
 - Whether a nightly recalculation moves `updated_at` on estimates whose values did not change. Under SCD2 that gives every day a new version.
 - What `daypart=all` answers on the biomass routes: one value for the whole day, or the records of both dayparts. And whether a record's own `daypart`, `count_type` and `reporting_type` are always what was asked for: the source writes what was asked for.
-- What `date` is on a weekly lice count, and whether the current week is included.
+- Whether a weekly lice count of the current week is included.
 - Whether the fish group's `biomass/daily` and `biomass/daily-estimates` agree on the fields they share.
 - Whether `GET /cages/{id}/fish-groups` says anything about a stay that `available-data` does not.
 - Whether the fish-group tables for lice, scene labels, behaviour and environment say anything the cage tables do not, whose rows carry `fish_group_id`.

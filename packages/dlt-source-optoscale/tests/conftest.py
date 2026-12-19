@@ -79,6 +79,10 @@ def _corrected(spec: dict[str, Any]) -> dict[str, Any]:
         del record["properties"]["accessLevel"]
         record["required"] = [field for field in record.get("required", []) if field != "accessLevel"]
         schemas[listing]["properties"][name]["items"] = record
+    weekly = copy.deepcopy(schemas["DailyLiceDataDto"])
+    weekly["properties"]["date"]["nullable"] = True
+    weekly["required"].remove("date")
+    schemas["Cages"]["properties"]["lice_data"]["items"] = weekly
     return spec
 
 
@@ -291,7 +295,9 @@ class FakeOptoscale:
                 "cage_external_id": None,
                 "cage_external_name": None,
                 "total_records": 1,
-                "lice_data": [example("DailyLiceDataDto", date=self.last.isoformat(), cage_id=cage)],
+                "lice_data": [
+                    example("DailyLiceDataDto", date=None, week=self.last.strftime("%G-W%V"), cage_id=cage)
+                ],  # live
             }
             for cage in sorted(self.with_data)
         ]

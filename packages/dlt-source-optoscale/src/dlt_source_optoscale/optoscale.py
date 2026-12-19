@@ -257,7 +257,7 @@ def optoscale_source(  # noqa: C901, PLR0915 — each resource is a closure over
                 yield [{**record, **options} for record in answer["estimates_data"]]
 
     @dlt.resource(
-        write_disposition=SCD2, primary_key=["location_id", "cage_id", "date"], merge_key=["location_id", "cage_id"]
+        write_disposition=SCD2, primary_key=["location_id", "cage_id", "week"], merge_key=["location_id", "cage_id"]
     )
     def lice_counts_weekly() -> Iterator[TDataItems]:
         """Weekly lice counts of every cage at a site, from `GET /locations/{location_id}/lice-counts/weekly`."""

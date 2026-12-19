@@ -42,9 +42,24 @@ def test_the_registers_load():
     assert query(pipeline, "SELECT COUNT(*) FROM cages")[0][0] > 0
 
 
-def test_everything_loads_for_the_days_there_are():
-    """Every request the source makes. It also shows the shape of the undocumented routes, once a cage has data."""
-    pipeline = make_pipeline("integ_all")
-    pipeline.run(optoscale_source()).raise_on_failed_jobs()
-    _report(pipeline)
+def test_every_table_loads_for_the_days_there_are():
+    """Every request the source makes, a table at a time, so that one table's failure hides no other's.
+
+    It also shows the shape of the undocumented routes, once a cage has data.
+    """
+    source = optoscale_source()
+    failed = {}
+    for name in list(source.resources):
+        pipeline = make_pipeline(f"integ_{name}")
+        try:
+            pipeline.run(source.with_resources(name)).raise_on_failed_jobs()
+        except Exception as error:  # noqa: BLE001 — every table is tried, and all failures are reported below
+            while error.__cause__ is not None:
+                error = error.__cause__
+            failed[name] = f"{type(error).__name__}: {str(error)[:400]}"
+            continue
+        _report(pipeline)
     print(f"The spec does not describe {sorted(UNDOCUMENTED)}: compare their fields above.")  # noqa: T201
+    for name, error in failed.items():
+        print(f"FAILED {name}: {error}")  # noqa: T201
+    assert not failed, sorted(failed)
