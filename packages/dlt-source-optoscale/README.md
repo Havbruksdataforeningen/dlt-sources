@@ -161,6 +161,56 @@ for table in source.resources.values():
     table.apply_hints(columns={"payload": {"data_type": "json"}})
 ```
 
+## Scheduling and monitoring
+
+Each of these is a whole script that does one thing, and leaves the rest as in the script at the top.
+
+### As a Prefect flow
+
+After `pip install prefect`, this stays running and starts a load every day at 06:00 UTC. A load that fails is a failed flow run.
+
+```python
+import dlt
+from prefect import flow
+
+from dlt_source_optoscale import optoscale_source
+
+
+@flow(log_prints=True)
+def optoscale_load() -> None:
+    pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
+    print(pipeline.run(optoscale_source()))
+
+
+if __name__ == "__main__":
+    optoscale_load.serve(name="daily", cron="0 6 * * *")
+```
+
+### Logs in Azure Application Insights
+
+After `pip install azure-monitor-opentelemetry`, and with your resource's connection string in `APPLICATIONINSIGHTS_CONNECTION_STRING`. A finished run lands in `traces`, with the rows of each table as custom dimensions to query and alert on. A failed one lands in `exceptions`, with its traceback.
+
+```python
+import logging
+
+import dlt
+from azure.monitor.opentelemetry import configure_azure_monitor
+
+from dlt_source_optoscale import optoscale_source
+
+configure_azure_monitor(logger_name="optoscale")  # what this logger gets from here on is sent
+log = logging.getLogger("optoscale")
+log.setLevel(logging.INFO)
+
+pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
+try:
+    pipeline.run(optoscale_source())
+except Exception:
+    log.exception("Optoscale load failed")
+    raise
+log.info("Optoscale load finished", extra=pipeline.last_trace.last_normalize_info.row_counts)
+```
+
 ## Compatibility
 
 | `dlt-source-optoscale` | Optoscale External API |

@@ -1,9 +1,15 @@
 """The packaged `.dlt/*.example` files and the README's quick start are checked by using them."""
 
+import logging
 import re
 import runpy
+import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from dlt_source_optoscale import optoscale_source
 from tests.conftest import PASSWORD, USER_ID, FakeOptoscale, dlt_project, make_pipeline, run, source
@@ -70,6 +76,63 @@ def test_the_readme_lists_the_tables_there_are():
 def _readme_example(containing: str) -> str:
     blocks = re.findall(r"```python\n(.*?)```", (PACKAGE / "README.md").read_text(), re.DOTALL)
     return next(block for block in blocks if containing in block)
+
+
+def _stand_in(monkeypatch, module: str, **names: Any) -> None:
+    """A library a script in the README imports and this environment does not have, with only the names the example uses."""
+    parts = module.split(".")
+    for end in range(1, len(parts) + 1):
+        monkeypatch.setitem(sys.modules, ".".join(parts[:end]), SimpleNamespace(**names))
+
+
+def test_the_readmes_prefect_script_serves_a_flow_that_loads(api: FakeOptoscale, tmp_path: Path, monkeypatch):
+    def flow(**options: Any):
+        """Prefect's decorator. Serving the flow runs it once, as its schedule would."""
+        return lambda load: SimpleNamespace(serve=lambda **schedule: load())
+
+    _stand_in(monkeypatch, "prefect", flow=flow)
+    _use(tmp_path, CONFIG)
+    monkeypatch.chdir(tmp_path)
+    with dlt_project(tmp_path, monkeypatch):
+        exec(_readme_example("from prefect import"), {"__name__": "__main__"})  # noqa: S102
+    assert api.calls("cages/1/health")
+
+
+def _sent_to_azure(tmp_path: Path, monkeypatch) -> list[logging.LogRecord]:
+    """Stands in for Azure's library: what the logger it is told of gets, ends up in the list."""
+    sent: list[logging.LogRecord] = []
+    to_azure = logging.Handler()
+    to_azure.emit = sent.append  # type: ignore[method-assign]
+    monkeypatch.setattr(logging.getLogger("optoscale"), "handlers", [])
+
+    def configure_azure_monitor(logger_name: str) -> None:
+        logging.getLogger(logger_name).addHandler(to_azure)
+
+    _stand_in(monkeypatch, "azure.monitor.opentelemetry", configure_azure_monitor=configure_azure_monitor)
+    _use(tmp_path, CONFIG)
+    monkeypatch.chdir(tmp_path)
+    return sent
+
+
+def test_the_readmes_application_insights_script_sends_the_rows_of_each_table(
+    api: FakeOptoscale, tmp_path: Path, monkeypatch
+):
+    sent = _sent_to_azure(tmp_path, monkeypatch)
+    with dlt_project(tmp_path, monkeypatch):
+        exec(_readme_example("configure_azure_monitor"), {})  # noqa: S102
+    (line,) = sent
+    assert (line.getMessage(), line.cages, line.cage_health) == ("Optoscale load finished", 2, 3)  # type: ignore[attr-defined]
+
+
+def test_the_readmes_application_insights_script_sends_a_failed_run_with_its_traceback(
+    api: FakeOptoscale, tmp_path: Path, monkeypatch
+):
+    sent = _sent_to_azure(tmp_path, monkeypatch)
+    api.refusals = [(401, {})]
+    with dlt_project(tmp_path, monkeypatch), pytest.raises(Exception, match="401"):
+        exec(_readme_example("configure_azure_monitor"), {})  # noqa: S102
+    (line,) = sent
+    assert (line.getMessage(), bool(line.exc_info)) == ("Optoscale load failed", True)
 
 
 def test_the_readmes_json_recipe_keeps_the_key_columns_and_the_record(api: FakeOptoscale):
