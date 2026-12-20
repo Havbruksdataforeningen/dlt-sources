@@ -2,7 +2,8 @@
 
 import re
 
-from dlt_source_optoscale.optoscale import DECIMALS, SERIES
+from dlt_source_optoscale.columns import DECIMALS
+from dlt_source_optoscale.series import SERIES
 from tests.conftest import PREFIX, SPEC, UNDOCUMENTED
 
 NOT_LOADED = {

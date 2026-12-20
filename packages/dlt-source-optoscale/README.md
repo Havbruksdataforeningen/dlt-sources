@@ -107,6 +107,8 @@ source.resources["cage_scene_labels"].bind(daypart=["day", "night"])
 
 These tables are read whole in every run, so a value you add later comes with all its history. One you stop asking for is no longer fetched, and the rows it loaded stay as they are.
 
+To try the source on a little data, set `initial_date` a month back, or name a few tables in `with_resources`. dlt's `add_limit` does not shorten a run here: most tables are transformers of the one `available-data` answer, and dlt limits resources, not transformers.
+
 What Optoscale's description of the API says can be calculated from something else:
 
 - A lice count with `count_type` `estimated` is a rolling weighted average of the `automatic` counts, each of which carries its `fish_count`.

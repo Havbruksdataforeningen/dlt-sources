@@ -28,7 +28,7 @@ from jsonschema import Draft202012Validator
 from requests.adapters import HTTPAdapter
 from requests.models import PreparedRequest, Response
 
-from dlt_source_optoscale import optoscale, optoscale_source
+from dlt_source_optoscale import availability, optoscale_source
 
 SPEC = json.loads((Path(__file__).parent.parent / "specs" / "openapi.json").read_text())
 PREFIX = "/external-api/v3/"
@@ -407,7 +407,7 @@ def _response(prepared: PreparedRequest, status: int, payload: Any, headers: dic
 def api(monkeypatch: pytest.MonkeyPatch) -> FakeOptoscale:
     """The fake, for every `requests` session in the process. Sleeping is recorded, never done, and today is its."""
     fake = FakeOptoscale()
-    monkeypatch.setattr(optoscale, "_today", lambda: fake.today)
+    monkeypatch.setattr(availability, "today", lambda: fake.today)
     monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kwargs: fake.send(request))
     monkeypatch.setattr(time, "sleep", fake.slept.append)
     return fake

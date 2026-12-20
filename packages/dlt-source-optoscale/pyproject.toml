@@ -22,7 +22,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    # >=1.2 for TScd2StrategyDict, which optoscale.py imports.
+    # >=1.2: the oldest dlt the tests have passed on, run by hand. CI runs the locked version.
     "dlt>=1.2",
 ]
 

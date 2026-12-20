@@ -4,11 +4,11 @@ from datetime import timedelta
 
 import pytest
 
-from dlt_source_optoscale.optoscale import SERIES
+from dlt_source_optoscale import series
 from tests.conftest import TODAY, FakeOptoscale, make_pipeline, open_rows, query, run, source
 
-MEASUREMENTS = [f"{owner}_{series.name}" for series in SERIES for owner in series.owners]
-READ_WHOLE = [f"{owner}_{series.name}" for series in SERIES for owner in series.owners if series.whole]
+MEASUREMENTS = [f"{owner}_{one.name}" for one in series.SERIES for owner in one.owners]
+READ_WHOLE = [f"{owner}_{one.name}" for one in series.READ_WHOLE for owner in one.owners]
 
 
 def test_a_run_fills_every_table(api: FakeOptoscale):
