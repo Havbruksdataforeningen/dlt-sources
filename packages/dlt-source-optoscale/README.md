@@ -57,6 +57,20 @@ print(pipeline.run(source.with_resources(*source.resources.keys() - LEFT_OUT)))
 
 The first run loads everything there is. No start date is needed: the API says where each cage's data begins. It says so for 31 days at a time, so the first run starts by asking about every 31 days back to 2015, some 140 requests, and the pipeline remembers the answers.
 
+## The API's limits
+
+The source works around each of them, so a script of yours never has to. They decide how many requests a run takes.
+
+| The API | The source |
+|---|---|
+| **Says which days a cage has data for only 31 days at a time.** `available-data` refuses a longer range, which its description does not say. | Asks about the latest 31 days in every run and remembers the answers. A first run asks about every 31 days back to `initial_date`: some 140 requests back to 2015. |
+| Answers the hourly tables 14 days at a time, weight distributions 30 and the daily tables 365. | Splits a period of any length into the requests it takes, also in a [backfill](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
+| Limits requests per IP address, and says how long to wait. | Waits that long and asks again, up to 15 minutes at a time. |
+
+To shorten a first run, set `initial_date` to a day before your first camera went in: back to the start of last year takes 12 to 24 requests where 2015 takes 140.
+
+After the first, a run that loads every table makes about 12 requests per cage with data and 10 per fish group, and one to ask which days there are. A run that meets a cage or fish group for the first time asks about every 31 days again. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
+
 ## What it loads
 
 Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/merge-loading#scd2-strategy): Optoscale rewrites past values when a camera is moved or data is corrected, and a changed row then gets a new version beside the old one. **The current rows are the ones where `_dlt_valid_to` is null.** What identifies a row is the table's primary key, which the versions of a row share.
@@ -123,7 +137,7 @@ What Optoscale's description of the API says can be calculated from something el
 | Param | What to know |
 |---|---|
 | `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. The first run asks which days have data back to it, 31 days at a time. So does the first run after you move it earlier. Moved later, it changes nothing for what the pipeline already knows. |
-| `from_date`, `to_date` | On the hourly tables and the weight distributions. A window to read instead of the latest days, both days included. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
+| `from_date`, `to_date` | On the hourly tables and the weight distributions. A period to read instead of the latest days, both days included and of any length. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
 | `lookback_days` | On the same tables. How far before the last day it has read a run starts. 12 or 28 when left out, which makes a daily run one request. |
 | `count_type`, `reporting_type` | On the daily lice tables. `automatic` or `estimated`, and `standard` or `reporting`: one value or a list. `estimated` and `reporting` when left out. |
 | `daypart` | On the biomass tables and the scene labels. `day`, `night` or `all`: one value or a list. `day` for biomass and `all` for scene labels when left out. |
@@ -145,10 +159,6 @@ for table in source.resources.values():
     table.apply_hints(columns={"payload": {"data_type": "json"}})
 ```
 
-## Run time
-
-After the first, a run that loads every table makes about 12 requests per cage with data and 10 per fish group, and one to ask which days there are. The first run asks that some 140 times, for every 31 days back to 2015, and so does a run that meets a cage or fish group for the first time. Optoscale limits requests per IP address. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
-
 ## Compatibility
 
 | `dlt-source-optoscale` | Optoscale External API |
@@ -156,6 +166,8 @@ After the first, a run that loads every table makes about 12 requests per cage w
 | 0.1.x | 3.6.0 |
 
 The two numbers are unrelated: the package version is ordinary [SemVer](https://semver.org/). Built against that API version's dated description in [`specs/`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), which also lists where the live API differs from it, and run live against it, last on 2026-12-20. A later backwards-compatible API version should work, but run the suite first.
+
+Needs dlt 1.30 or later, the version the tests run on.
 
 ## Read next
 

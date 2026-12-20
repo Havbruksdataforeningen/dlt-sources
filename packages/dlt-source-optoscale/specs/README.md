@@ -28,7 +28,7 @@ Run against the live API on 2026-12-20, every table. What follows is read out of
 - A weekly lice count, `DailyLiceDataDto` like a daily one, has `date` null, where the document makes it required. The source identifies it by `week`. Seen live on 2026-12-19.
 - `harvest_data` is declared as a list of `HarvestDayDto`. Its own example is a list of `HarvestDataDto`.
 - `fish_groups` on a cage in `available-data` is declared as a list of lists. Its description is of one list, and live it is one list.
-- `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The first answers a list of stays, and the other two `data`, as on the cage's routes. Seen live on 2026-12-19.
+- `GET /cages/{id}/fish-groups` and the fish-group `behavior` and `environment` have no response schema. The first answers `cage_id` and `fish_groups`, a list of stays, and the other two `data`, as on the cage's routes. Seen live on 2026-12-20.
 
 ## Seen live
 

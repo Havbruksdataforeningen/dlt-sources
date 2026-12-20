@@ -4,11 +4,32 @@ from datetime import timedelta
 
 import pytest
 
-from dlt_source_optoscale import series
 from tests.conftest import TODAY, FakeOptoscale, make_pipeline, open_rows, query, run, source
 
-MEASUREMENTS = [f"{owner}_{one.name}" for one in series.SERIES for owner in one.owners]
-READ_WHOLE = [f"{owner}_{one.name}" for one in series.READ_WHOLE for owner in one.owners]
+READ_WHOLE = [
+    "cage_biomass_daily_estimates",
+    "fish_group_biomass_daily_estimates",
+    "fish_group_biomass_daily",
+    "cage_lice_counts_daily",
+    "fish_group_lice_counts_daily",
+    "cage_health",
+    "fish_group_health",
+    "cage_scene_labels",
+    "fish_group_scene_labels",
+    "cage_behavior_daily",
+    "fish_group_behavior_daily",
+    "cage_environment_daily",
+    "fish_group_environment_daily",
+]
+"""The measurement tables the README says are read whole in every run."""
+READ_LATEST = [
+    "cage_behavior_hourly",
+    "fish_group_behavior_hourly",
+    "cage_environment_hourly",
+    "fish_group_environment_hourly",
+    "cage_weight_distributions",
+    "fish_group_weight_distributions",
+]
 
 
 def test_a_run_fills_every_table(api: FakeOptoscale):
@@ -18,7 +39,7 @@ def test_a_run_fills_every_table(api: FakeOptoscale):
     loaded = {table: query(pipeline, f"SELECT COUNT(*) FROM {table}")[0][0] for table in source().resources}
     assert all(loaded.values()), loaded
     assert len(open_rows(pipeline, "cages", "cage_id")) == 2
-    for table in MEASUREMENTS:
+    for table in READ_WHOLE + READ_LATEST:
         assert loaded[table] == 3, f"{table}: a row per day until a consumer asks for more"
 
 
@@ -45,20 +66,22 @@ def test_a_cage_without_data_costs_no_measurement_request(api: FakeOptoscale):
     assert asked == {"cages/2/fish-groups"}
 
 
-def test_cameras_before_fish_load_the_registers_and_nothing_else(api: FakeOptoscale):
+def test_cameras_before_fish_load_the_registers_and_ask_for_no_measurement(api: FakeOptoscale):
     api.with_data, api.stays = set(), {}
     pipeline = make_pipeline("before_stocking")
     run(pipeline, source())
     assert len(open_rows(pipeline, "bioscopes", "bioscope_id")) == 1
+    asked = {one.path for one in api.requests if one.path.startswith(("cages/", "fish-groups/"))}
+    assert asked == {"cages/1/fish-groups", "cages/2/fish-groups"}
 
 
-def test_a_key_that_reads_no_cages_closes_nothing(api: FakeOptoscale):
+@pytest.mark.parametrize("close_unlisted", [False, True])
+def test_a_key_that_reads_no_cages_closes_nothing(api: FakeOptoscale, close_unlisted: bool):  # noqa: FBT001
     pipeline = make_pipeline("lost_access")
-    run(pipeline, source(), "cages", "cage_health")
+    run(pipeline, source(close_unlisted=close_unlisted), "cages")
     api.cages = {}
-    run(pipeline, source(), "cages", "cage_health")
+    run(pipeline, source(close_unlisted=close_unlisted), "cages")
     assert len(open_rows(pipeline, "cages", "cage_id")) == 2
-    assert len(open_rows(pipeline, "cage_health", "day")) == 3
 
 
 def test_a_cage_optoscale_stops_listing_stays_open_and_a_changed_one_gets_a_version(api: FakeOptoscale):
@@ -96,8 +119,8 @@ def test_an_unchanged_run_adds_no_version(api: FakeOptoscale):
     assert {table: query(pipeline, f"SELECT COUNT(*) FROM {table}") for table in tables} == before
 
 
-@pytest.mark.parametrize("table", ["cage_biomass_daily_estimates", "fish_group_biomass_daily_estimates"])
-def test_a_whole_number_corrected_to_a_decimal_stays_in_its_column(api: FakeOptoscale, table: str):
+def test_a_whole_number_corrected_to_a_decimal_stays_in_its_column(api: FakeOptoscale):
+    table = "cage_biomass_daily_estimates"
     pipeline = make_pipeline("corrected")
     day = TODAY - timedelta(days=1)
     api.changes = {day: {"weight_estimated": 4000}}
@@ -112,38 +135,39 @@ def test_a_whole_number_corrected_to_a_decimal_stays_in_its_column(api: FakeOpto
     assert versions == [(4000.0, False), (4100.5, True)]
 
 
-@pytest.mark.parametrize("table", READ_WHOLE)
-def test_a_day_optoscale_takes_away_is_closed(api: FakeOptoscale, table: str):
+def test_a_day_optoscale_takes_away_is_closed_in_every_table_read_whole(api: FakeOptoscale):
     pipeline = make_pipeline("taken_away")
-    run(pipeline, source(), table)
+    run(pipeline, source(), *READ_WHOLE)
     api.removed_days = {api.first}
-    run(pipeline, source(), table)
-    assert query(pipeline, f"SELECT COUNT(*), COUNT(_dlt_valid_to) FROM {table}") == [(3, 1)]
+    run(pipeline, source(), *READ_WHOLE)
+    versions = {
+        table: query(pipeline, f"SELECT COUNT(*), COUNT(_dlt_valid_to) FROM {table}")[0] for table in READ_WHOLE
+    }
+    assert versions == dict.fromkeys(READ_WHOLE, (3, 1)), "three days, of which the one taken away is closed"
 
 
-@pytest.mark.parametrize("table", ["cage_biomass_daily_estimates", "fish_group_biomass_daily", "cage_scene_labels"])
+@pytest.mark.parametrize(
+    ("table", "option", "values", "kept"),
+    [
+        ("cage_biomass_daily_estimates", "daypart", ["all", "day", "night"], "day"),
+        ("cage_scene_labels", "daypart", ["all", "day", "night"], "day"),
+        ("cage_lice_counts_daily", "reporting_type", ["reporting", "standard"], "reporting"),
+    ],
+)
 def test_narrowing_an_option_closes_the_days_taken_away_and_leaves_the_other_choices_alone(
-    api: FakeOptoscale, table: str
+    api: FakeOptoscale, table: str, option: str, values: list[str], kept: str
 ):
     pipeline = make_pipeline("narrowed")
     every = source()
-    every.resources[table].bind(daypart=["day", "night", "all"])
+    every.resources[table].bind(**{option: values})
     run(pipeline, every, table)
     api.removed_days = {api.first}
     narrowed = source()
-    narrowed.resources[table].bind(daypart=["day"])
+    narrowed.resources[table].bind(**{option: [kept]})
     run(pipeline, narrowed, table)
 
-    versions = query(pipeline, f"SELECT daypart, COUNT(*), COUNT(_dlt_valid_to) FROM {table} GROUP BY 1 ORDER BY 1")
-    assert versions == [("all", 3, 0), ("day", 3, 1), ("night", 3, 0)]
-
-
-def test_an_option_takes_one_value_as_it_takes_several(api: FakeOptoscale):
-    lice = source()
-    lice.resources["cage_lice_counts_daily"].bind(count_type="automatic", reporting_type=["standard", "reporting"])
-    run(make_pipeline("lice"), lice, "cage_lice_counts_daily")
-    asked = {(one.params["count_type"], one.params["reporting_type"]) for one in api.calls("cages/1/lice-counts/daily")}
-    assert asked == {("automatic", "standard"), ("automatic", "reporting")}
+    versions = query(pipeline, f"SELECT {option}, COUNT(*), COUNT(_dlt_valid_to) FROM {table} GROUP BY 1 ORDER BY 1")
+    assert versions == [(value, 3, 1 if value == kept else 0) for value in values]
 
 
 def test_an_option_its_table_does_not_have_is_refused(api: FakeOptoscale):

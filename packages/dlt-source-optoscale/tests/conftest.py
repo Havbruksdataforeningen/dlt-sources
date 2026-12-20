@@ -35,11 +35,12 @@ PREFIX = "/external-api/v3/"
 USER_ID, PASSWORD = "1234", "not-a-real-password"
 
 UNDOCUMENTED = {
-    "cages/{id}/fish-groups",
-    "fish-groups/{fishGroupId}/behavior",
-    "fish-groups/{fishGroupId}/environment",
+    path.removeprefix(PREFIX)
+    for path, methods in SPEC["paths"].items()
+    if not methods["get"]["responses"]["200"].get("content")
 }
-"""Routes whose response the spec does not describe. The fake answers them in the shape of their neighbours."""
+"""Routes whose response the spec does not describe: the stays of a cage, and a fish group's behaviour and
+environment. The fake answers them as seen live, and is held to a schema the day the spec gets one."""
 
 MODULES = tuple(SPEC["components"]["schemas"]["AvailableDataModulesDto"]["properties"])
 NOT_FOR_FISH_GROUPS = {"laksvel", "welfare", "harvest_reports", "smolt_reports"}
@@ -154,6 +155,8 @@ class FakeOptoscale:
     refusals: list[tuple[int, dict[str, str]]] = field(default_factory=list)
     """Statuses and headers to answer the next requests with."""
     slept: list[float] = field(default_factory=list)
+    routes: set[str] = field(default_factory=set)
+    """The spec's path of every request answered. A route's first body is held to the spec's schema."""
 
     def calls(self, path: str) -> list[Recorded]:
         return [one for one in self.requests if one.path == path]
@@ -175,11 +178,9 @@ class FakeOptoscale:
         if path in fixed:
             return path, fixed[path](params)
         for pattern, template, respond in (
-            (r"cages/(\d+)", "cages/{id}", self._cage),
             (r"cages/(\d+)/fish-groups", "cages/{id}/fish-groups", self._stays),
             (r"cages/(\d+)/smolt-reports", "cages/{cage_id}/smolt-reports", self._smolt_reports),
             (r"cages/(\d+)/smolt-reports/5", "cages/{cage_id}/smolt-reports/{report_id}", self._smolt_report),
-            (r"locations/(\d+)", "locations/{id}", self._location),
             (r"locations/(\d+)/harvest-report", "locations/{location_id}/harvest-report", self._harvest),
             (r"locations/(\d+)/lice-counts/weekly", "locations/{location_id}/lice-counts/weekly", self._weekly),
             (r"bioscopes/(\d+)", "bioscopes/{bioscope_id}", self._bioscope),
@@ -263,12 +264,13 @@ class FakeOptoscale:
     def _bioscope(self, bioscope: int, params: dict[str, str]) -> dict[str, Any]:
         return example("BioscopeResponseDto", bioscope_id=bioscope)
 
-    def _stays(self, cage: int, params: dict[str, str]) -> list[dict[str, Any]]:
-        return [
+    def _stays(self, cage: int, params: dict[str, str]) -> dict[str, Any]:
+        stays = [
             {"fish_group_id": group, "name": f"Group {group}", "from_date": self.first.isoformat(), "to_date": None}
             for group, home in self.stays.items()
             if home == cage
         ]
+        return {"cage_id": cage, "fish_groups": stays}  # live
 
     def _smolt_reports(self, cage: int, params: dict[str, str]) -> dict[str, Any]:
         return example("SmoltReportListResponseDto", reports=[example("SmoltReportListItemDto", id=5, cage_id=cage)])
@@ -375,15 +377,17 @@ class FakeOptoscale:
             if (last - first).days >= 31:
                 return _response(prepared, 400, {"message": "Date range exceeds maximum of 31 days", "statusCode": 400})
         template, body = self.answer(path, params)
-        _validate(template, params, body)
+        _validate(template, params, body, with_body=template not in self.routes)
+        self.routes.add(template)
         return _response(prepared, 200, body)
 
 
-def _validate(template: str, params: dict[str, str], body: Any) -> None:
+def _validate(template: str, params: dict[str, str], body: Any, *, with_body: bool) -> None:
+    """Every request's params against the spec, and the body too where asked: that is most of a test's time."""
     operation = SPEC["paths"][f"{PREFIX}{template}"]["get"]
     documented = {one["name"] for one in operation["parameters"] if one["in"] == "query"}
     assert set(params) <= documented, f"{template} does not take {set(params) - documented}"
-    if template in UNDOCUMENTED:
+    if template in UNDOCUMENTED or not with_body:
         return
     schema = JSON_SCHEMA["paths"][f"{PREFIX}{template}"]["get"]["responses"]["200"]["content"]["application/json"]
     validator = Draft202012Validator({"components": JSON_SCHEMA["components"], **schema["schema"]})

@@ -187,9 +187,7 @@ def optoscale_source(  # noqa: C901 — the nested resources count here
     def cage_fish_groups(available: Available) -> Iterator[TDataItems]:
         """Every stay of a fish group in a cage, from `GET /cages/{id}/fish-groups`."""
         for cage_id in available.ids("cage"):
-            stays = api.get(f"cages/{cage_id}/fish-groups")
-            if isinstance(stays, dict):  # the spec gives no shape: a list, or an envelope around one
-                (stays,) = (value for value in stays.values() if isinstance(value, list))
+            stays = api.get(f"cages/{cage_id}/fish-groups")["fish_groups"]
             yield [{"cage_id": cage_id, **stay} for stay in stays]
 
     @dlt.transformer(

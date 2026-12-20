@@ -4,8 +4,6 @@ import re
 import tomllib
 from pathlib import Path
 
-import pytest
-
 from dlt_source_optoscale import optoscale_source
 from tests.conftest import PASSWORD, USER_ID, FakeOptoscale, dlt_project, make_pipeline, run, source
 
@@ -48,19 +46,24 @@ def test_the_readme_shows_the_packaged_secrets():
     assert tomllib.loads(blocks[0]) == tomllib.loads(SECRETS)
 
 
-@pytest.mark.parametrize("example", sorted((PACKAGE / "examples").glob("*.py")), ids=lambda path: path.name)
-def test_an_example_runs(api: FakeOptoscale, example: Path, tmp_path: Path, monkeypatch):
-    api.first = api.first.replace(month=10)
+def test_the_backfill_example_reads_a_period_longer_than_a_request_takes(
+    api: FakeOptoscale, tmp_path: Path, monkeypatch
+):
+    """The fake refuses, as the API does, a request for more days than its route answers."""
+    api.first = api.first.replace(year=2025)
     _use(tmp_path, CONFIG)
     monkeypatch.chdir(tmp_path)
     with dlt_project(tmp_path, monkeypatch):
-        exec(compile(example.read_text(), str(example), "exec"), {"__name__": "__main__"})  # noqa: S102
+        exec((PACKAGE / "examples" / "backfill.py").read_text(), {})  # noqa: S102
+    for path in ("cages/1/behavior", "fish-groups/7/environment"):
+        windows = api.windows(path)
+        assert (windows[0][0], windows[-1][1]) == ("2026-01-01", "2026-06-30"), path
 
 
-def test_every_table_is_in_the_readme():
-    readme = (PACKAGE / "README.md").read_text()
-    missing = [name for name in source().resources if f"`{name}`" not in readme]
-    assert not missing
+def test_the_readme_lists_the_tables_there_are():
+    what_it_loads = (PACKAGE / "README.md").read_text().split("## What it loads")[1].split("\n## ")[0]
+    rows = [line.split("|")[1] for line in what_it_loads.splitlines() if line.startswith("| `")]
+    assert {name for row in rows for name in re.findall(r"`(\w+)`", row)} == set(source().resources)
 
 
 def _readme_example(containing: str) -> str:

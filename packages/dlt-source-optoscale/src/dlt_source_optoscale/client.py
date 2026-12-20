@@ -17,8 +17,7 @@ class Api:
         session = Client(
             raise_for_status=False, request_max_attempts=max_attempts, request_max_retry_delay=max_retry_delay
         ).session
-        # The user ID is a number, and arrives as one from an environment variable.
-        self._client = RESTClient(base_url=base_url, auth=HttpBasicAuth(str(user_id), password), session=session)
+        self._client = RESTClient(base_url=base_url, auth=HttpBasicAuth(user_id, password), session=session)
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         """The body of one answer.

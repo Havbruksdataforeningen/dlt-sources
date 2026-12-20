@@ -61,5 +61,3 @@ READ_LATEST = (
 )
 """Too many requests to read whole, so a run reads the latest days again. None of these routes has options."""
 # fmt: on
-
-SERIES = READ_WHOLE + READ_LATEST

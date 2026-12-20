@@ -22,8 +22,8 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    # >=1.2: the oldest dlt the tests have passed on, run by hand. CI runs the locked version.
-    "dlt>=1.2",
+    # >=1.30: the version the tests run on. A floor nothing runs at is a floor nobody knows still holds.
+    "dlt>=1.30",
 ]
 
 [project.urls]
@@ -34,7 +34,7 @@ Issues = "https://github.com/Havbruksdataforeningen/dlt-sources/issues"
 
 [dependency-groups]
 dev = [
-    "dlt[duckdb]>=1.2",
+    "dlt[duckdb]>=1.30",
     # tests/conftest.py validates every body the fake API sends against specs/openapi.json.
     "jsonschema>=4",
     "pytest>=8.0",

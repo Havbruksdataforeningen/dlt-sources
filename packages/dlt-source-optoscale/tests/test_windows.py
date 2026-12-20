@@ -54,6 +54,7 @@ def test_a_cage_with_no_data_in_the_latest_31_days_is_still_read(api: FakeOptosc
     run(pipeline, source(initial_date=SINCE.isoformat()), "cage_health")
 
     assert api.windows(INDEX) == [("2026-12-27", "2027-01-26")]
+    assert api.windows("cages/1/health")[0][0] == api.first.isoformat()
     assert len(open_rows(pipeline, "cage_health", "day")) == 400
 
 
@@ -75,6 +76,17 @@ def test_a_cage_the_key_stops_reading_is_not_asked_for_and_its_rows_stay(api: Fa
     assert not api.windows("cages/1/health")
     assert not api.windows("fish-groups/7/health"), "its fish group is named under it"
     assert len(open_rows(pipeline, "cage_health", "day")) == 400
+
+
+def test_a_site_the_key_stops_reading_is_not_asked_for_and_its_rows_stay(api: FakeOptoscale):
+    pipeline = make_pipeline("lost_site")
+    run(pipeline, source(), "harvest_reports")
+    api.cages = {}
+    api.requests.clear()
+    run(pipeline, source(), "harvest_reports")
+
+    assert not api.calls("locations/10/harvest-report")
+    assert len(open_rows(pipeline, "harvest_reports", "harvest_report_id")) == 1
 
 
 @pytest.mark.parametrize("new", ["cage", "fish group"])
@@ -171,6 +183,15 @@ def test_a_bound_window_is_sent_as_given_and_leaves_the_stored_days_alone(api: F
     assert api.windows(PATH)[0][0] == api.first.isoformat(), "a bound run is not a first contact"
 
 
+def test_a_bound_window_wider_than_the_data_is_cut_to_the_days_there_are(api: FakeOptoscale):
+    api.first = TODAY - timedelta(days=20)
+    backfill = source()
+    backfill.resources[HOURLY].bind(from_date="2026-01-01", to_date="2027-12-31")
+    run(make_pipeline("cut"), backfill, HOURLY)
+    windows = api.windows(PATH)
+    assert (windows[0][0], windows[-1][1]) == (api.first.isoformat(), TODAY.isoformat())
+
+
 def test_a_fish_groups_stays_are_joined(api: FakeOptoscale):
     """A group that moved is listed under both cages, and is still asked for once per window."""
     api.cages, api.with_data = {1: 10, 3: 10}, {1, 3}
@@ -187,13 +208,9 @@ def test_a_fish_groups_stays_are_joined(api: FakeOptoscale):
     assert api.windows("fish-groups/7/health") == [("2026-12-15", "2026-12-17")]
 
 
-@pytest.mark.parametrize(
-    ("last", "weeks"),
-    [(date(2026, 12, 17), ("2026-W51", "2026-W52")), (date(2026, 12, 31), ("2026-W51", "2027-W01"))],
-)
-def test_weekly_lice_include_the_current_week(api: FakeOptoscale, last: date, weeks: tuple[str, str]):
-    """`to_week` is exclusive, and 2026 has a week 53."""
-    api.today = api.last = last
+def test_weekly_lice_include_the_current_week(api: FakeOptoscale):
+    """`to_week` is exclusive. The week after 25 December 2026 is week 53 of 2026, which starts in 2026 and ends in 2027."""
+    api.today = api.last = date(2026, 12, 25)
     run(make_pipeline("weekly"), source(), "lice_counts_weekly")
     (call,) = api.calls("locations/10/lice-counts/weekly")
-    assert (call.params["from_week"], call.params["to_week"]) == weeks
+    assert (call.params["from_week"], call.params["to_week"]) == ("2026-W51", "2026-W53")

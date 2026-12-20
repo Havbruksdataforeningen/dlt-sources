@@ -3,8 +3,8 @@
 import re
 
 from dlt_source_optoscale.columns import DECIMALS
-from dlt_source_optoscale.series import SERIES
-from tests.conftest import PREFIX, SPEC, UNDOCUMENTED
+from dlt_source_optoscale.series import READ_LATEST, READ_WHOLE
+from tests.conftest import PREFIX, SPEC, FakeOptoscale, make_pipeline, run, source
 
 NOT_LOADED = {
     "cages/{cage_id}/laksvel/daily": "deprecated for /health",
@@ -18,24 +18,8 @@ NOT_LOADED = {
     "cages/{id}": "the list answers the same record, live",
     "locations/{id}": "the list answers the same record, live",
 }
-LOADED = {
-    "access-control/my-access-info",
-    "access-control/available-data",
-    "cages",
-    "cages/{id}/fish-groups",
-    "cages/{cage_id}/biomass/daily-estimates/sync",
-    "cages/{cage_id}/smolt-reports",
-    "cages/{cage_id}/smolt-reports/{report_id}",
-    "locations",
-    "locations/{location_id}/lice-counts/weekly",
-    "locations/{location_id}/harvest-report",
-    "bioscopes",
-    "bioscopes/{bioscope_id}",
-}
 RECORDS = (
-    "CageDto",
     "CageWithAccessLevelDto",
-    "LocationDto",
     "LocationResponseDto",
     "BioscopeResponseDto",
     "EstimateDataDto",
@@ -60,15 +44,16 @@ OWNER_IN_PATH = {"cage": "cages/{cage_id}", "fish_group": "fish-groups/{fishGrou
 NOT_AN_OPTION = {"from_date", "to_date", "since", "granularity"}
 
 
-def test_every_route_is_loaded_or_left_out_for_a_reason():
-    """The reasons there are: the API has deprecated the route, or it answers the records of one that is loaded."""
+def test_a_run_asks_every_route_but_those_left_out_for_a_reason(api: FakeOptoscale):
+    """The reasons there are: the API has deprecated the route, or it answers the records of one that is asked."""
+    run(make_pipeline("routes"), source())
     routes = {path.removeprefix(PREFIX) for path, methods in SPEC["paths"].items() if "get" in methods}
-    series = {f"{OWNER_IN_PATH[owner]}/{one.path}" for one in SERIES for owner in one.owners}
-    assert routes == LOADED | series | set(NOT_LOADED)
+    assert set(NOT_LOADED) <= routes, "a reason for a route the API no longer has"
+    assert api.routes == routes - set(NOT_LOADED)
 
 
 def test_a_series_has_every_option_of_its_route_and_starts_at_the_apis_default():
-    for one in SERIES:
+    for one in READ_WHOLE + READ_LATEST:
         for owner in one.owners:
             operation = SPEC["paths"][f"{PREFIX}{OWNER_IN_PATH[owner]}/{one.path}"]["get"]
             documented = {
@@ -77,16 +62,6 @@ def test_a_series_has_every_option_of_its_route_and_starts_at_the_apis_default()
                 if param["in"] == "query" and param["name"] not in NOT_AN_OPTION
             }
             assert documented == one.options, (owner, one.name)
-
-
-def test_the_undocumented_routes_still_are():
-    """When one gets a schema, take it out of `UNDOCUMENTED`, and the fake is held to it."""
-    without = {
-        path.removeprefix(PREFIX)
-        for path, methods in SPEC["paths"].items()
-        if not methods["get"]["responses"]["200"].get("content")
-    }
-    assert without == UNDOCUMENTED
 
 
 def test_every_number_of_a_row_is_a_decimal_or_named_as_a_whole_number():
