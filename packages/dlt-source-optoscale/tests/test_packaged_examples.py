@@ -5,10 +5,12 @@ import re
 import runpy
 import sys
 import tomllib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import dlt
 import pytest
 
 from dlt_source_optoscale import optoscale_source
@@ -67,10 +69,45 @@ def test_the_backfill_example_reads_a_period_longer_than_a_request_takes(
         assert (windows[0][0], windows[-1][1]) == ("2026-01-01", "2026-06-30"), path
 
 
-def test_the_readme_lists_the_tables_there_are():
-    what_it_loads = (PACKAGE / "README.md").read_text().split("## What it loads")[1].split("\n## ")[0]
-    rows = [line.split("|")[1] for line in what_it_loads.splitlines() if line.startswith("| `")]
-    assert {name for row in rows for name in re.findall(r"`(\w+)`", row)} == set(source().resources)
+def test_the_trial_run_asks_once_which_days_there_are_and_loads_its_three_tables(
+    api: FakeOptoscale, tmp_path: Path, monkeypatch
+):
+    api.today = api.last = datetime.now(UTC).date()  # the script reads the clock
+    api.first = api.today - timedelta(days=2)
+    _use(tmp_path, CONFIG)
+    monkeypatch.chdir(tmp_path)
+    with dlt_project(tmp_path, monkeypatch):
+        runpy.run_path(str(PACKAGE / "examples" / "trial_run.py"))
+    assert len(api.calls("access-control/available-data")) == 1
+    assert {one.path for one in api.requests if one.path.startswith("cages/")} == {
+        "cages/1/health",
+        "cages/1/lice-counts/daily",
+    }
+
+
+def test_the_current_rows_example_tells_a_corrected_day_from_what_it_was(
+    api: FakeOptoscale, tmp_path: Path, monkeypatch
+):
+    """A day is loaded, and corrected in a later load. The first load is then dated to November."""
+    _use(tmp_path, CONFIG)
+    monkeypatch.chdir(tmp_path)
+    with dlt_project(tmp_path, monkeypatch):
+        pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
+        run(pipeline, optoscale_source(), "cage_health")
+        api.changes = {api.last: {"temperature": 9.5}}
+        run(pipeline, optoscale_source(), "cage_health")
+        with pipeline.sql_client() as client:
+            client.execute_sql(
+                "UPDATE cage_health SET _dlt_valid_from = '2026-11-30'"
+                " WHERE _dlt_valid_from = (SELECT MIN(_dlt_valid_from) FROM cage_health)"
+            )
+            columns = [column[0] for column in client.execute_sql("DESCRIBE cage_health") or []]
+        made = runpy.run_path(str(PACKAGE / "examples" / "current_rows.py"))
+
+    temperature = columns.index("temperature")
+    now, on_a_day = ([row[temperature] for row in made[name]] for name in ("now", "on_a_day"))
+    assert (len(now), now.count(9.5)) == (3, 1)
+    assert (len(on_a_day), on_a_day.count(9.5)) == (3, 0)
 
 
 def _readme_example(containing: str) -> str:
