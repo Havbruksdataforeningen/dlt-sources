@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import product
 
+from dlt_source_optoscale.availability import Owner
+
 Values = Sequence[str] | None
 """The value or values to ask a route for, each in a request of its own. Left out: the API's own default.
 
@@ -39,7 +41,7 @@ class Series:
     options: dict[str, str] = field(default_factory=dict)  # what a consumer can choose, with the API's defaults
     granularity: str | None = None
     days_per_request: int = 365
-    owners: tuple[str, ...] = ("cage", "fish_group")
+    owners: tuple[Owner, ...] = ("cage", "fish_group")
 
 
 # fmt: off

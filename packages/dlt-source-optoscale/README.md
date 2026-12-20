@@ -46,16 +46,18 @@ LEFT_OUT = {
 }
 
 source = optoscale_source()
+for name in LEFT_OUT:
+    source.resources[name].selected = False
 # Each day's own lice count. The API's default is a rolling average, which can be calculated from these.
 source.resources["cage_lice_counts_daily"].bind(count_type="automatic")
 source.resources["fish_group_lice_counts_daily"].bind(count_type="automatic")
 
 # The first run reads all history, and every later run brings it up to date. Any dlt destination works.
 pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
-print(pipeline.run(source.with_resources(*source.resources.keys() - LEFT_OUT)))
+print(pipeline.run(source))
 ```
 
-The first run loads everything there is. No start date is needed: the API says where each cage's data begins. It says so for 31 days at a time, so the first run starts by asking about every 31 days back to 2015, some 140 requests, and the pipeline remembers the answers.
+The first run loads everything there is. No start date is needed: the API says where each cage's data begins., and the pipeline remembers it.
 
 ## The API's limits
 
@@ -67,7 +69,7 @@ The source works around each of them, so a script of yours never has to. They de
 | Answers the hourly tables 14 days at a time, weight distributions 30 and the daily tables 365. | Splits a period of any length into the requests it takes, also in a [backfill](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
 | Limits requests per IP address, and says how long to wait. | Waits that long and asks again, up to 15 minutes at a time. |
 
-To shorten a first run, set `initial_date` to a day before your first camera went in: back to the start of last year takes 12 to 24 requests where 2015 takes 140.
+To shorten a first run, set `initial_date` to a day before your first camera went in: back to the start of last year takes 12 to 24 requests.
 
 After the first, a run that loads every table makes about 12 requests per cage with data and 10 per fish group, and one to ask which days there are. A run that meets a cage or fish group for the first time asks about every 31 days again. With many cages a run spends most of its time waiting, so give it an hour before you call it stuck.
 
@@ -78,7 +80,7 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 | Table | One row per | Read each run |
 |---|---|---|
 | `access_info` | key: what it may read. Replaced | whole |
-| `available_data` | cage: the days it has data for in the latest 31 days, per kind of data. Replaced | whole |
+| `available_data` | cage: the days it has data for in the latest 31 days, per kind of data, beside its site, whose `name` is `location_name` here. Replaced | whole |
 | `cages` | cage | whole |
 | `locations` | site | whole |
 | `bioscopes` | camera, with where it has been | whole |
@@ -97,7 +99,7 @@ Every table but the first two is [SCD2](https://dlthub.com/docs/general-usage/me
 | `harvest_reports` | harvest report | whole |
 | `smolt_reports` | smolt report | whole |
 
-Six things worth knowing before your first query:
+Worth knowing before your first query:
 
 - **A cage, a site or a camera that Optoscale stops listing keeps its last version**, still open, and a changed one gets a new version. Is Optoscale's list your authority on what exists? Set `close_unlisted`, and the one no longer listed is closed.
 - **A measurement table read whole also notices what Optoscale takes away.** A day that is gone is closed. In the tables that re-read their latest days, a changed day gets a new version, but a day that is gone stays open, and a change older than the window is not seen.
@@ -112,7 +114,7 @@ dlt infers the column types, so a timestamp lands as a timestamp and a date as t
 
 ## Loading less, or more
 
-The script above leaves out tables with dlt's own `with_resources`. Biomass, lice and scene labels also come in variants, which you choose by binding one value or several:
+The script above leaves tables out by deselecting them. Biomass, lice and scene labels also come in variants, which you choose by binding one value or several:
 
 ```python
 source.resources["cage_lice_counts_daily"].bind(count_type="automatic", reporting_type=["standard", "reporting"])
@@ -136,13 +138,13 @@ What Optoscale's description of the API says can be calculated from something el
 
 | Param | What to know |
 |---|---|
-| `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. The first run asks which days have data back to it, 31 days at a time. So does the first run after you move it earlier. Moved later, it changes nothing for what the pipeline already knows. |
+| `initial_date` | On the source. The earliest day to look for data, `2015-01-01` when left out. Moved earlier, the next run asks about every day again. Moved later, it changes nothing for what the pipeline already knows. |
 | `from_date`, `to_date` | On the hourly tables and the weight distributions. A period to read instead of the latest days, both days included and of any length. What the pipeline has stored about the days it has read is neither used nor changed. See [`backfill.py`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/examples/backfill.py). |
 | `lookback_days` | On the same tables. How far before the last day it has read a run starts. 12 or 28 when left out, which makes a daily run one request. |
 | `count_type`, `reporting_type` | On the daily lice tables. `automatic` or `estimated`, and `standard` or `reporting`: one value or a list. `estimated` and `reporting` when left out. |
 | `daypart` | On the biomass tables and the scene labels. `day`, `night` or `all`: one value or a list. `day` for biomass and `all` for scene labels when left out. |
-| `close_unlisted` | On the source, `false` when left out. `true` closes the last version of a cage, a site or a camera that Optoscale no longer lists. A run that lists none at all closes nothing. |
-| `request_max_attempts`, `request_max_retry_delay` | On the source. How a `429`, a `5xx` or no answer is retried. Optoscale says how long to wait, and the source waits that long, up to 15 minutes at a time. |
+| `close_unlisted` | On the source, `false` when left out. `true` closes what Optoscale no longer lists, as under [What it loads](#what-it-loads). A run that lists none at all closes nothing. |
+| `request_max_attempts`, `request_max_retry_delay` | On the source. How many times a `429`, a `5xx` or no answer is tried, and the longest wait between two tries in seconds: 8 and 900 when left out. |
 
 Prefer one JSON column per record to a column per field? Each table says which columns are its key, so a map in your pipeline does it for all of them:
 

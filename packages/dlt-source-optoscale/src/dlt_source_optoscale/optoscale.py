@@ -22,22 +22,22 @@ from dlt.common.schema.typing import TSimpleRegex
 from dlt.common.typing import TDataItems
 from dlt.sources import DltResource
 
-from dlt_source_optoscale.availability import Available, ask_available_data
+from dlt_source_optoscale.availability import Available, Owner, ask_available_data
 from dlt_source_optoscale.client import Api
 from dlt_source_optoscale.columns import DECIMALS
 from dlt_source_optoscale.series import DAYPART, READ_LATEST, READ_WHOLE, Series, Values, combinations
 from dlt_source_optoscale.windows import clip, first_day_to_read, split
 
 SCD2: Any = {"disposition": "merge", "strategy": "scd2"}
-"""`Any`, because until dlt 1.33 the annotation of `dlt.transformer` allows only a disposition's name. It takes
-this at run time."""
+"""`Any`, because dlt 1.30, the oldest this package takes, annotates the write disposition of `dlt.transformer`
+as a name only. It takes this at run time."""
 
 ROUTES = {"cage": "cages", "fish_group": "fish-groups"}
 
 
 def _read(
     api: Api,
-    owner: str,
+    owner: Owner,
     series: Series,
     owner_id: int,
     first: date,
@@ -51,13 +51,13 @@ def _read(
     path = f"{ROUTES[owner]}/{owner_id}/{series.path}"
     granularity = {"granularity": series.granularity} if series.granularity else {}
     for from_date, to_date in split(first, last, series.days_per_request):
+        window = {"from_date": from_date.isoformat(), "to_date": to_date.isoformat()}
         for query in queries:
-            window = {"from_date": from_date.isoformat(), "to_date": to_date.isoformat()}
             answer = api.get(path, {**window, **granularity, **query})
             yield [{f"{owner}_id": owner_id, **record, **query} for record in answer[series.records]]
 
 
-def _table_read_whole(api: Api, index: DltResource, owner: str, series: Series) -> DltResource:
+def _table_read_whole(api: Api, index: DltResource, owner: Owner, series: Series) -> DltResource:
     """The table of a series that is read whole in every run.
 
     It is merged on its cage or fish group and the options it was asked with: a changed day gets a new version,
@@ -75,13 +75,13 @@ def _table_read_whole(api: Api, index: DltResource, owner: str, series: Series) 
         available: Available, count_type: Values = None, reporting_type: Values = None, daypart: Values = None
     ) -> Iterator[TDataItems]:
         queries = combinations(series.options, count_type=count_type, reporting_type=reporting_type, daypart=daypart)
-        for owner_id, (first, last) in available.spans(owner, series.module).items():
+        for owner_id, first, last in available.spans(owner, series.module):
             yield from _read(api, owner, series, owner_id, first, last, queries)
 
     return rows
 
 
-def _table_read_latest(api: Api, index: DltResource, owner: str, series: Series) -> DltResource:
+def _table_read_latest(api: Api, index: DltResource, owner: Owner, series: Series) -> DltResource:
     """The table of a series that takes too many requests to read whole: a run reads its latest days again.
 
     It is merged on what identifies a record, so a changed day gets a new version and a day Optoscale has taken
@@ -98,8 +98,8 @@ def _table_read_latest(api: Api, index: DltResource, owner: str, series: Series)
         to_date: str | None = None,
         lookback_days: int = series.days_per_request - 2,  # with the day that is new, one request
     ) -> Iterator[TDataItems]:
-        days_read = dlt.current.resource_state().setdefault("days_read", {})
-        for owner_id, (first, last) in available.spans(owner, series.module).items():
+        days_read: dict[str, dict[str, str]] = dlt.current.resource_state().setdefault("days_read", {})
+        for owner_id, first, last in available.spans(owner, series.module):
             if from_date or to_date:  # a window the caller chose: read as given, and `days_read` is left alone
                 yield from _read(api, owner, series, owner_id, *clip(first, last, from_date, to_date))
                 continue
@@ -156,8 +156,8 @@ def optoscale_source(  # noqa: C901 — the nested resources count here
     def available_data(available: Available) -> Iterator[TDataItems]:
         """One row per cage from `GET /access-control/available-data`: its days with data, per kind of data."""
         for site in available.sites:
-            location = {key: value for key, value in site.items() if key not in {"cages", "name"}}
-            yield [{**location, "location_name": site["name"], **cage} for cage in site["cages"]]
+            shared = {key: value for key, value in site.items() if key not in {"cages", "name"}}
+            yield [{**shared, "location_name": site["name"], **cage} for cage in site["cages"]]
 
     def listed(key: str) -> str | list[str]:
         """The merge key of a list route's table. Merged on its id, a changed record gets a new version and one
@@ -181,7 +181,7 @@ def optoscale_source(  # noqa: C901 — the nested resources count here
         for camera in api.get("bioscopes")["bioscopes"]:
             more = api.get(f"bioscopes/{camera['bioscope_id']}")
             # The access level is the key's, not the camera's.
-            yield {**camera, **{k: v for k, v in more.items() if k not in {"accessLevel", "access_level"}}}
+            yield {**camera, **{key: value for key, value in more.items() if key != "access_level"}}
 
     @dlt.transformer(data_from=index, write_disposition=SCD2, merge_key="cage_id")
     def cage_fish_groups(available: Available) -> Iterator[TDataItems]:
@@ -214,7 +214,7 @@ def optoscale_source(  # noqa: C901 — the nested resources count here
     )
     def lice_counts_weekly(available: Available) -> Iterator[TDataItems]:
         """Weekly lice counts of every cage at a site, from `GET /locations/{location_id}/lice-counts/weekly`."""
-        for location_id, (first, last) in available.spans("location", "lice").items():
+        for location_id, first, last in available.spans("location", "lice"):
             # `to_week` is exclusive
             weeks = {"from_week": f"{first:%G-W%V}", "to_week": f"{last + timedelta(weeks=1):%G-W%V}"}
             for cage in api.get(f"locations/{location_id}/lice-counts/weekly", weeks)["cages"]:

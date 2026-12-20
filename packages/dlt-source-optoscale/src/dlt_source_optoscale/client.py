@@ -19,7 +19,7 @@ class Api:
         ).session
         self._client = RESTClient(base_url=base_url, auth=HttpBasicAuth(user_id, password), session=session)
 
-    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+    def get(self, path: str, params: dict[str, str] | None = None) -> Any:
         """The body of one answer.
 
         A refusal is raised with its body, which is where Optoscale says what was wrong with the request. dlt's

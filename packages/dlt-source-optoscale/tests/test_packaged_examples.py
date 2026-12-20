@@ -1,6 +1,7 @@
 """The packaged `.dlt/*.example` files and the README's quick start are checked by using them."""
 
 import re
+import runpy
 import tomllib
 from pathlib import Path
 
@@ -54,7 +55,7 @@ def test_the_backfill_example_reads_a_period_longer_than_a_request_takes(
     _use(tmp_path, CONFIG)
     monkeypatch.chdir(tmp_path)
     with dlt_project(tmp_path, monkeypatch):
-        exec((PACKAGE / "examples" / "backfill.py").read_text(), {})  # noqa: S102
+        runpy.run_path(str(PACKAGE / "examples" / "backfill.py"))
     for path in ("cages/1/behavior", "fish-groups/7/environment"):
         windows = api.windows(path)
         assert (windows[0][0], windows[-1][1]) == ("2026-01-01", "2026-06-30"), path
@@ -93,15 +94,13 @@ def test_the_readmes_variants_are_the_ones_asked_for(api: FakeOptoscale):
 def test_the_script_to_copy_is_the_packaged_one_and_fetches_nothing_it_leaves_out(
     api: FakeOptoscale, tmp_path: Path, monkeypatch
 ):
-    script = (PACKAGE / "examples" / "daily_load.py").read_text()
-    assert _readme_example("LEFT_OUT") == script
+    script = PACKAGE / "examples" / "daily_load.py"
+    assert _readme_example("LEFT_OUT") == script.read_text()
 
     _use(tmp_path, CONFIG)
     monkeypatch.chdir(tmp_path)
-    made: dict = {}
     with dlt_project(tmp_path, monkeypatch):
-        exec(script, made)  # noqa: S102
-    assert made["LEFT_OUT"] <= set(source().resources), "a misspelled table is loaded"
+        runpy.run_path(str(script))
     assert not api.calls("locations/10/lice-counts/weekly")
     assert not api.calls("fish-groups/7/biomass/daily")
     assert {one.params.get("granularity") for one in api.calls("cages/1/behavior")} == {"hourly"}

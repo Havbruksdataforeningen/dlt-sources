@@ -15,10 +15,12 @@ LEFT_OUT = {
 }
 
 source = optoscale_source()
+for name in LEFT_OUT:
+    source.resources[name].selected = False
 # Each day's own lice count. The API's default is a rolling average, which can be calculated from these.
 source.resources["cage_lice_counts_daily"].bind(count_type="automatic")
 source.resources["fish_group_lice_counts_daily"].bind(count_type="automatic")
 
 # The first run reads all history, and every later run brings it up to date. Any dlt destination works.
 pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
-print(pipeline.run(source.with_resources(*source.resources.keys() - LEFT_OUT)))
+print(pipeline.run(source))

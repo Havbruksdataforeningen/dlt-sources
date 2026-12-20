@@ -22,5 +22,4 @@ for name in HOURLY:
 # The daily load's pipeline, so the rows land in its tables and it already knows which days each cage has data
 # for. What it has stored about the days it has read is left as it is.
 pipeline = dlt.pipeline(pipeline_name="optoscale", destination="duckdb", dataset_name="optoscale_data")
-
 print(pipeline.run(source.with_resources(*HOURLY)))

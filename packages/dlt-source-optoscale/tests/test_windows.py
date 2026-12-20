@@ -209,7 +209,7 @@ def test_a_fish_groups_stays_are_joined(api: FakeOptoscale):
 
 
 def test_weekly_lice_include_the_current_week(api: FakeOptoscale):
-    """`to_week` is exclusive. The week after 25 December 2026 is week 53 of 2026, which starts in 2026 and ends in 2027."""
+    """`to_week` is exclusive. The week after 25 December 2026 is week 53 of 2026, which ends in 2027."""
     api.today = api.last = date(2026, 12, 25)
     run(make_pipeline("weekly"), source(), "lice_counts_weekly")
     (call,) = api.calls("locations/10/lice-counts/weekly")
