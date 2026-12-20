@@ -153,7 +153,7 @@ After the first, a run that loads every table makes about 12 requests per cage w
 |---|---|
 | 0.1.x | 3.6.0 |
 
-Built against the dated copy of the API's description in [`specs/`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), which also lists where that description is wrong or silent. Run against the live API on 2026-12-20.
+The two numbers are unrelated: the package version is ordinary [SemVer](https://semver.org/). Built against that API version's dated description in [`specs/`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), which also lists where the live API differs from it, and run live against it, last on 2026-12-20. A later backwards-compatible API version should work, but run the suite first.
 
 ## Read next
 
