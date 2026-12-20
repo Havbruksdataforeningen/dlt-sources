@@ -153,7 +153,7 @@ After the first, a run that loads every table makes about 12 requests per cage w
 |---|---|
 | 0.1.x | 3.6.0 |
 
-Built against the dated copy of the API's description in [`specs/`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), which also lists where that description is wrong or silent. **Not yet run against the live API.**
+Built against the dated copy of the API's description in [`specs/`](https://github.com/Havbruksdataforeningen/dlt-sources/blob/main/packages/dlt-source-optoscale/specs/README.md), which also lists where that description is wrong or silent. Run against the live API on 2026-12-20.
 
 ## Read next
 
