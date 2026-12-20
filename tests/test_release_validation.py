@@ -61,19 +61,20 @@ def changelog_disagreement(package: str, version: str, changelog: str, *, releas
     """Why `changelog` fails to describe `version`, or None when it does.
 
     A release pull request bumps `pyproject.toml` and dates the changelog section together, so
-    from the first release onwards the declared version always has a section. A package that has
-    never been released has nothing to describe yet: `docs/new-package.md` starts its changelog
-    at `## [Unreleased]`, which is the right state and must not be read as drift.
+    the declared version of a released package always has a section. A package that has never
+    been released has one only in the pull request of its first release. Until then it has
+    nothing to describe yet: `docs/new-package.md` starts its changelog at `## [Unreleased]`,
+    which is the right state and must not be read as drift.
     """
-    if not released:
-        unreleased = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[|\Z)", changelog, re.MULTILINE | re.DOTALL)
-        if not unreleased:
-            return f"{package} has never been released, so CHANGELOG.md should collect entries under '## [Unreleased]' (docs/new-package.md)."
-        if not re.search(r"^- ", unreleased.group(1), re.MULTILINE):
-            return f"{package} has never been released, and its '## [Unreleased]' section has no entry. Say what the first release gives a consumer."
+    if validate_release.changelog_has_section(changelog, version):
         return None
-    if not validate_release.changelog_has_section(changelog, version):
+    if released:
         return f"{package} declares {version} in pyproject.toml with no '## [{version}]' section in CHANGELOG.md. Write the entry, or bump the version back (docs/release.md, step 3)."
+    unreleased = re.search(r"^## \[Unreleased\]\n(.*?)(?=^## \[|\Z)", changelog, re.MULTILINE | re.DOTALL)
+    if not unreleased:
+        return f"{package} has never been released, so CHANGELOG.md should collect entries under '## [Unreleased]' (docs/new-package.md)."
+    if not re.search(r"^- ", unreleased.group(1), re.MULTILINE):
+        return f"{package} has never been released, and its '## [Unreleased]' section has no entry. Say what the first release gives a consumer."
     return None
 
 
@@ -89,6 +90,13 @@ def test_a_package_awaiting_its_first_release_is_not_drift():
     assert changelog_disagreement("p", "0.1.0", "## [Unreleased]\n\n### Added\n", released=False), (
         "and so is one with no entry"
     )
+
+
+def test_the_pull_request_of_a_first_release_is_not_drift():
+    """It dates the section while no tag exists yet, and leaves `Unreleased` empty."""
+    first_release = "## [Unreleased]\n\n## [0.1.0] - 2026-08-31\n\n### Added\n\n- The package.\n"
+    assert not changelog_disagreement("p", "0.1.0", first_release, released=False)
+    assert changelog_disagreement("p", "0.2.0", first_release, released=False), "but only for the version it dates"
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda path: path.name)
