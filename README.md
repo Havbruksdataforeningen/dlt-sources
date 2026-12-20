@@ -10,6 +10,7 @@ Shared [dlt](https://dlthub.com/) source packages for Havbruksdataforeningen mem
 |---|---|
 | [`dlt-source-aquabyte`](packages/dlt-source-aquabyte/) | Aquabyte — camera-based monitoring of farmed salmon (sites, pens, biomass, lice, welfare, environment) |
 | [`dlt-source-elhub`](packages/dlt-source-elhub/) | Elhub — the metering points and hourly electricity metering values of your own organisation, via Maskinporten |
+| [`dlt-source-optoscale`](packages/dlt-source-optoscale/) | Optoscale — camera-based monitoring of farmed fish (biomass, weight distributions, lice, health, behaviour, environment), per cage and fish group |
 
 ## Layout
 

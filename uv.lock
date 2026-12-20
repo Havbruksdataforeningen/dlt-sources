@@ -3,15 +3,16 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.14' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten'",
-    "(python_full_version >= '3.14' and platform_python_implementation == 'PyPy') or (python_full_version >= '3.14' and sys_platform == 'emscripten')",
+    "python_full_version >= '3.14' and (platform_python_implementation == 'PyPy' or sys_platform == 'emscripten')",
     "python_full_version < '3.14' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten'",
-    "(python_full_version < '3.14' and platform_python_implementation == 'PyPy') or (python_full_version < '3.14' and sys_platform == 'emscripten')",
+    "python_full_version < '3.14' and (platform_python_implementation == 'PyPy' or sys_platform == 'emscripten')",
 ]
 
 [manifest]
 members = [
     "dlt-source-aquabyte",
     "dlt-source-elhub",
+    "dlt-source-optoscale",
 ]
 
 [manifest.dependency-groups]
@@ -589,6 +590,37 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "dlt", extras = ["duckdb"], specifier = ">=1.2" },
+    { name = "pyright", specifier = ">=1.1" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "pytest-cov", specifier = ">=6.0" },
+    { name = "ruff", specifier = ">=0.8" },
+]
+
+[[package]]
+name = "dlt-source-optoscale"
+version = "0.1.0"
+source = { editable = "packages/dlt-source-optoscale" }
+dependencies = [
+    { name = "dlt" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "dlt", extra = ["duckdb"] },
+    { name = "jsonschema" },
+    { name = "pyright" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "dlt", specifier = ">=1.30" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "dlt", extras = ["duckdb"], specifier = ">=1.30" },
+    { name = "jsonschema", specifier = ">=4" },
     { name = "pyright", specifier = ">=1.1" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-cov", specifier = ">=6.0" },
