@@ -1,6 +1,6 @@
 [project]
 name = "dlt-source-optoscale"
-version = "0.1.0rc1"
+version = "0.1.0"
 description = "dlt source package for the Optoscale External API v3: camera-based biomass, lice, health and behaviour of farmed fish"
 readme = "README.md"
 requires-python = ">=3.11"
