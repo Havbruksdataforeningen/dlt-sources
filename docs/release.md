@@ -206,7 +206,7 @@ Havbruksdataforeningen has an organization on PyPI, [pypi.org/org/havbruksdatafo
 - **A pending publisher is created on an account's own Publishing page**, which makes the account that creates it the owner of that project once it publishes. There is no way to register one on behalf of someone else.
 - **So whoever sets up a new package owns it at first**, and should register both pending publishers themselves. If you are adding `dlt-source-<sourcename>`, that is you.
 - **After the first publish, move the project into the organization.** As an organization owner, go to **Your organizations → Manage → Projects**, pick the project and choose *Transfer existing project*. Only an organization owner can do this, and only for a project held by their own account, so each package is transferred by whoever owns it.
-- **TestPyPI has no organization.** The project there stays with the account that registered it.
+- **TestPyPI has no organization**, and needs none: it holds release candidates only. The project there stays with the account that registered it, so add another maintainer as an owner of it, and changing its publisher does not wait for one person.
 
 None of this affects publishing. Trusted Publishing matches the workflow, not the account, so a release runs the same before the move and after it.
 
