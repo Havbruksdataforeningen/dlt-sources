@@ -70,23 +70,20 @@ Both choices in one picture:
 ```mermaid
 flowchart TD
     start(["What changes for someone using the package?"]) --> breaks{"Would an existing pipeline break,<br>or produce different tables?"}
-    breaks -->|yes| zero{"Is the package at 0.x?"}
-    zero -->|yes| minor_breaking["minor<br>and say so in the changelog"]
-    zero -->|no| major["major"]
+    breaks -->|yes| major["major<br>(minor while the package is at 0.x)"]
     breaks -->|no| adds{"Is there something new?"}
     adds -->|yes| minor["minor"]
     adds -->|"no, only fixes"| patch["patch"]
-    minor_breaking --> trial
     major --> trial
     minor --> trial
     patch --> trial
     trial{"Should it run in a real pipeline<br>before the final version?"}
-    trial -->|no| final(["Release it: 0.2.0"])
+    trial -->|no| final(["final version"])
     trial -->|yes| settled{"Might tables or parameters<br>still change?"}
-    settled -->|yes| alpha(["alpha: 0.2.0a1"])
+    settled -->|yes| alpha(["alpha: a1, a2, …"])
     settled -->|no| finished{"Do you believe it is finished?"}
-    finished -->|no| beta(["beta: 0.2.0b1"])
-    finished -->|yes| candidate(["release candidate: 0.2.0rc1"])
+    finished -->|no| beta(["beta: b1, b2, …"])
+    finished -->|yes| candidate(["release candidate: rc1, rc2, …"])
 ```
 
 ## Step 2 — bump the version
