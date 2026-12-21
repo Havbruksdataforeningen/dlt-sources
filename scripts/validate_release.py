@@ -125,10 +125,9 @@ def check_changelog_date(package: str, version_str: str, text: str) -> list[str]
     return []
 
 
-def check_not_already_published(version: Version, version_str: str, project: dict) -> list[str]:
-    # Pre-releases publish to TestPyPI, final versions to PyPI — and
-    # neither index ever accepts a version twice.
-    host = "test.pypi.org" if version.is_prerelease else "pypi.org"
+def check_not_already_published(version_str: str, project: dict) -> list[str]:
+    # PyPI never accepts a version twice, a pre-release's included.
+    host = "pypi.org"
     url = f"https://{host}/pypi/{project['name']}/{version_str}/json"
     try:
         with urllib.request.urlopen(url, timeout=10):
@@ -159,7 +158,7 @@ def main(tag: str) -> int:
     errors = [
         *check_version_matches_pyproject(version, version_str, project),
         *check_changelog_has_entry(package, version, version_str),
-        *check_not_already_published(version, version_str, project),
+        *check_not_already_published(version_str, project),
     ]
     for error in errors:
         print(f"::error::{error}")

@@ -41,7 +41,7 @@ def test_publishing_identity_is_granted_per_job() -> None:
 def test_environment_names_are_literal() -> None:
     """An environment named by an expression is created on the fly, with no protection rules."""
     environments = {job["environment"]["name"] for job in RELEASE["jobs"].values() if "environment" in job}
-    assert environments == {"pypi", "testpypi"}
+    assert environments == {"pypi"}
 
 
 def test_only_the_pypa_action_publishes() -> None:
@@ -78,22 +78,27 @@ def _minor(version: str) -> int:
     return int(version.split(".")[1])
 
 
+def test_every_version_publishes_to_pypi_behind_its_approval() -> None:
+    """A pre-release takes the same road as a final version, so it proves that road."""
+    publishing = {job_id: job for job_id, job in RELEASE["jobs"].items() if job_id.startswith("publish-")}
+    assert list(publishing) == ["publish-pypi"]
+    job = publishing["publish-pypi"]
+    assert "if" not in job, "a condition would leave some versions unpublished"
+    publish = next(s for s in job["steps"] if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@"))
+    assert "repository-url" not in publish.get("with", {}), "another index than PyPI"
+
+
 @pytest.mark.parametrize(
-    ("tag", "prerelease"),
+    ("tag", "package", "version"),
     [
-        ("dlt-source-devices/v1.0.0", "false"),
-        ("dlt-source-aquabyte/v1.0.0b2", "true"),
-        ("dlt-source-aquabyte/v0.2.0rc1", "true"),
-        ("dlt-source-aquabyte/v0.2.0", "false"),
+        ("dlt-source-devices/v1.0.0", "dlt-source-devices", "1.0.0"),
+        ("dlt-source-aquabyte/v0.2.0rc1", "dlt-source-aquabyte", "0.2.0rc1"),
     ],
 )
-def test_the_tag_decides_pypi_or_testpypi(tag: str, prerelease: str, tmp_path: Path) -> None:
-    """Text matching misreads both `dlt-source-devices` (looks like .dev) and `1.0.0b2` (looks final).
-
-    Runs the release workflow's own parsing step, as GitHub would, and reads what it decided.
-    """
+def test_the_tag_names_the_package_and_the_version(tag: str, package: str, version: str, tmp_path: Path) -> None:
+    """Runs the release workflow's own parsing step, as GitHub would, and reads what it decided."""
     script = next(s for s in _steps(RELEASE) if s.get("id") == "meta")["run"]
     output = tmp_path / "github_output"
     env = {**os.environ, "REF_NAME": tag, "GITHUB_OUTPUT": str(output)}
     subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
-    assert f"prerelease={prerelease}" in output.read_text().splitlines()
+    assert {f"package={package}", f"version={version}"} <= set(output.read_text().splitlines())
