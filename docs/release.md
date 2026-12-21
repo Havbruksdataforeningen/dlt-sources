@@ -52,6 +52,15 @@ Not sure whether a change is breaking? Ask yourself: did a resource, column or p
 
 One special rule while a package is at `0.x`: being pre-1.0 is not permission to break things quietly. A breaking change gets a **minor** bump and says so at the top of the changelog entry.
 
+```mermaid
+flowchart TD
+    breaks{"Would an existing pipeline break,<br>or produce different tables?"}
+    breaks -->|yes| major["major<br>(minor while the package is at 0.x)"]
+    breaks -->|no| adds{"Is there something new?"}
+    adds -->|yes| minor["minor"]
+    adds -->|"no, only fixes"| patch["patch"]
+```
+
 ### Is it proven yet?
 
 A version can also say how sure you are of it. All of these are optional, and most releases need none:
@@ -65,18 +74,8 @@ A version can also say how sure you are of it. All of these are optional, and mo
 
 A pre-release is a real release on PyPI. Installers skip it unless a pipeline pins exactly that version, so a source can run in a real pipeline before its final version exists, and nobody else gets it by accident.
 
-Both choices in one picture:
-
 ```mermaid
 flowchart TD
-    start(["What changes for someone using the package?"]) --> breaks{"Would an existing pipeline break,<br>or produce different tables?"}
-    breaks -->|yes| major["major<br>(minor while the package is at 0.x)"]
-    breaks -->|no| adds{"Is there something new?"}
-    adds -->|yes| minor["minor"]
-    adds -->|"no, only fixes"| patch["patch"]
-    major --> trial
-    minor --> trial
-    patch --> trial
     trial{"Should it run in a real pipeline<br>before the final version?"}
     trial -->|no| final(["final version"])
     trial -->|yes| settled{"Might tables or parameters<br>still change?"}
