@@ -51,4 +51,4 @@ uv run pytest tests
 
 **6. Register the project on PyPI — before the first release, not now.**
 
-Nothing in steps 1–5 touches PyPI, and the package can sit merged and unreleased for as long as you like. But the first release fails at the last step unless a **pending publisher** exists on both indexes, so do this before tagging: [`release.md`](release.md#first-release-of-a-package). It is a form on each of pypi.org and test.pypi.org, filled in the same way, and whoever fills it in owns the project — Havbruksdataforeningen's PyPI organization is still awaiting approval.
+Nothing in steps 1–5 touches PyPI, and the package can sit merged and unreleased for as long as you like. But the first release fails at the last step unless a **pending publisher** exists on PyPI, so do this before tagging: [`release.md`](release.md#first-release-of-a-package). It is one form on pypi.org, and whoever fills it in owns the project until they move it into Havbruksdataforeningen's PyPI organization.

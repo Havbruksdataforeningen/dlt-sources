@@ -42,7 +42,7 @@ Build one package: `uv build --package dlt-source-aquabyte` (from the root). CI 
 
 ## Releasing
 
-Versions are independent per package, and a tag names what it releases — `dlt-source-aquabyte/v0.2.0` → PyPI, a release candidate `…/v0.2.0rc1` → a test release on TestPyPI. Trusted Publishing, no stored tokens.
+Versions are independent per package, and a tag names what it releases — `dlt-source-aquabyte/v0.2.0`, or a pre-release such as `…/v0.2.0rc1`: both go to PyPI. Trusted Publishing, no stored tokens.
 
 The step-by-step guide, written for your first release, is [`docs/release.md`](docs/release.md).
 
