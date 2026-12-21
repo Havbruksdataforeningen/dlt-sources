@@ -199,18 +199,16 @@ The environment names are `pypi` and `testpypi` for every package, not one pair 
 
 ### Who owns the project on PyPI
 
-Nothing in that form says who owns the project on PyPI, and today the answer is a person, not the association.
+Nothing in that form says who owns the project on PyPI. It starts with a person, and moves to the association after its first release.
 
-Havbruksdataforeningen has requested a PyPI organization — submitted 2 July 2026, still pending approval. PyPI reviews these by hand and gives no estimate. Until it is approved there is nowhere association-owned to put a project, so:
+Havbruksdataforeningen has an organization on PyPI, [pypi.org/org/havbruksdataforeningen](https://pypi.org/org/havbruksdataforeningen/), and a released package belongs there. A new one cannot start there:
 
 - **A pending publisher is created on an account's own Publishing page**, which makes the account that creates it the owner of that project once it publishes. There is no way to register one on behalf of someone else.
-- **So whoever sets up a new package owns it**, and should register both pending publishers themselves. If you are adding `dlt-source-<sourcename>`, that is you.
-- **`dlt-source-aquabyte` is owned by Torkil Sinkaberg Johnsen**, as sole owner, for the same reason.
-- **Add the other maintainers as collaborators** on the project after the first publish, so a release does not depend on one person being reachable.
+- **So whoever sets up a new package owns it at first**, and should register both pending publishers themselves. If you are adding `dlt-source-<sourcename>`, that is you.
+- **After the first publish, move the project into the organization.** As an organization owner, go to **Your organizations → Manage → Projects**, pick the project and choose *Transfer existing project*. Only an organization owner can do this, and only for a project held by their own account, so each package is transferred by whoever owns it.
+- **TestPyPI has no organization**, and needs none: it holds release candidates only. The project there stays with the account that registered it, so add another maintainer as an owner of it, and changing its publisher does not wait for one person.
 
-None of this affects publishing. Trusted Publishing matches the workflow, not the account, so the release runs the same either way — the only thing the missing organization costs is that ownership sits with individuals.
-
-When the organization is approved, each project moves into it one at a time: as an organization owner, go to **Your organizations → Manage → Projects**, pick the project and choose *Transfer existing project*. Only an organization owner can do this, and only for a project held by their own account — so each package is transferred by whoever owns it.
+None of this affects publishing. Trusted Publishing matches the workflow, not the account, so a release runs the same before the move and after it.
 
 Nothing downstream notices. The project keeps its URL, because PyPI's namespace is flat and organizations do not scope names, and it keeps its trusted publishers, because a publisher matches on the GitHub owner, repository, workflow and environment — none of which is affected by who owns the project on PyPI. Individual owners and maintainers keep their roles.
 
