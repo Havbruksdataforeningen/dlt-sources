@@ -43,7 +43,7 @@ initial_time = "2020-01-01T00:00:00Z"
 # period = "h"
 
 # [sources.aquabyte.biomass]
-# bucket_size = 1000
+# bucket_size = 25
 
 # [sources.aquabyte.welfare_scores]
 # pen_id = "all"
