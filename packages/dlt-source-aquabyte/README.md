@@ -106,7 +106,7 @@ period = "15min"
 |---|---|---|---|---|
 | `period` | `environmental` | `h`, `D`, `15min` | `D` | Row granularity: `h` is 24× the rows of `D`, `15min` is 96× |
 | `period` | `behaviour_swim_speed` | `h`, `D` | `D` | As above. `15min` here is a `422` — only `environmental` takes it |
-| `bucket_size` | `biomass` | integer grams | `1000` | Bucket width of the nested `weightDist` histogram — no extra rows |
+| `bucket_size` | `biomass` | integer grams, `25` or more | `1000` | Bucket width of the nested `weightDist` histogram — no extra rows |
 
 ⚠️ **Changing `period` later leaves both granularities in the table.** The key is `penId` + `fromTime` + `toTime`, so hourly rows do not merge over the daily ones they cover. Keep one period per resource, or re-load the history behind the change. That is also why `behaviour_breathing_index` drops `toTime` from its key: it is daily-only, so its granularity cannot change.
 
