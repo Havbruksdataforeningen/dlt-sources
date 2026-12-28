@@ -52,9 +52,10 @@ you read it:
   two buckets; a pen averaging 4.7 kg at `bucketSize=250` returns thirty-seven.
   `distribution` holds shares summing to 1, one per edge, and any bucket in the range — the
   first included — can be `0`. Both arrays can be empty. (2026-08-20.)
-- **`bucketSize` has a minimum of 25 g, which `openapi.json` does not say.** Below it the API
-  answers `bucketSize must be greater than or equal to 25`. (Observed 2026-12-28 with 10 and 5;
-  25 returns buckets starting at 0, 25, 50, ….)
+- **`bucketSize` has a minimum, which `openapi.json` does not say.** The package README
+  [gives it](../README.md#two-params-decide-the-granularity-of-the-data-itself). Below it the API
+  answers `bucketSize must be greater than or equal to` that number. (Observed 2026-12-28 with
+  10 and 5; the minimum itself is accepted.)
 
 Two the source normally keeps away from you. It measures every window, splits one wider than
 the window cap, and always sends an end. Two requests escape that: one carries a window you
