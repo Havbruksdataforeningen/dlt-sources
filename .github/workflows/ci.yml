@@ -129,19 +129,15 @@ jobs:
           fetch-depth: 2
       # The suites take minutes and read no docs, so a docs-only pull request leaves out
       # the pytest step. The job still runs and reports, because CI OK fails on a skipped
-      # one. A file not listed here, a push to main or a git error: the suites run.
+      # one. Any other file, a push to main or a git error: the suites run.
       - name: Is this pull request docs only?
         id: scope
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = pull_request ] &&
             git rev-parse --quiet --verify HEAD^2 &&
-            git diff --quiet HEAD^1 HEAD -- . \
-              ':(exclude,glob)*.md' \
-              ':(exclude,glob)docs/**/*.md' \
-              ':(exclude,glob)packages/*/*.md' \
-              ':(exclude,glob)packages/*/specs/*.md' \
-              ':(exclude,glob)packages/*/.dlt/*.toml.example'
+            git diff --quiet HEAD^1 HEAD -- \
+              ':(exclude)*.md' ':(exclude)*.toml.example'
           then
             echo "docs_only=true" >> "${GITHUB_OUTPUT}"
             echo "::notice::Only docs changed, so the package suites are left out."

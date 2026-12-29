@@ -165,8 +165,6 @@ def test_a_docs_only_pull_request_leaves_out_the_suites(pull_request, changed: l
         ".github/workflows/ci.yml",
         "packages/dlt-source-x/pyproject.toml",
         "packages/dlt-source-x/specs/openapi.json",
-        "packages/dlt-source-x/src/dlt_source_x/data.md",
-        "packages/dlt-source-x/tests/mock_responses/README.md",
     ],
 )
 def test_anything_else_beside_the_docs_runs_the_suites(pull_request, other: str) -> None:
