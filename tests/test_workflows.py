@@ -102,3 +102,87 @@ def test_the_tag_names_the_package_and_the_version(tag: str, package: str, versi
     env = {**os.environ, "REF_NAME": tag, "GITHUB_OUTPUT": str(output)}
     subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)
     assert {f"package={package}", f"version={version}"} <= set(output.read_text().splitlines())
+
+
+def _run_scope_step(repo: Path, event: str) -> bool:
+    """Runs CI's own docs-only step in `repo`, as GitHub would, and says whether it leaves the suites out."""
+    script = next(s for s in _load("ci.yml")["jobs"]["test"]["steps"] if s.get("id") == "scope")["run"]
+    output = repo.parent / "github_output"
+    output.touch()
+    env = {**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", script], cwd=repo, env=env, check=True, capture_output=True)
+    return "docs_only=true" in output.read_text().splitlines()
+
+
+def _git(repo: Path, *args: str) -> None:
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", *identity, *args], cwd=repo, check=True, capture_output=True)
+
+
+CODE = "packages/dlt-source-x/src/dlt_source_x/x.py"
+PACKAGE_DOCS = [
+    "packages/dlt-source-x/README.md",
+    "packages/dlt-source-x/specs/README.md",
+    "packages/dlt-source-x/.dlt/config.toml.example",
+]
+
+
+@pytest.fixture
+def pull_request(tmp_path: Path):
+    """Makes the merge commit GitHub checks out for a pull request that writes `changed` and removes `removed`."""
+
+    def make(changed: list[str], removed: str | None = None) -> Path:
+        repo = tmp_path / "repo"
+        (repo / CODE).parent.mkdir(parents=True)
+        (repo / CODE).write_text("the same text, so git could call a move a rename\n")
+        _git(repo, "init", "-b", "main")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "base")
+        _git(repo, "switch", "-c", "pr")
+        for name in changed:
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text("the same text, so git could call a move a rename\n")
+        if removed:
+            (repo / removed).unlink()
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "change")
+        _git(repo, "switch", "main")
+        _git(repo, "merge", "--no-ff", "-m", "merge", "pr")
+        return repo
+
+    return make
+
+
+@pytest.mark.parametrize("changed", [PACKAGE_DOCS, ["README.md", "docs/a.md", "packages/dlt-source-x/CHANGELOG.md"]])
+def test_a_docs_only_pull_request_leaves_out_the_suites(pull_request, changed: list[str]) -> None:
+    assert _run_scope_step(pull_request(changed), "pull_request")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "uv.lock",
+        ".github/workflows/ci.yml",
+        "packages/dlt-source-x/pyproject.toml",
+        "packages/dlt-source-x/specs/openapi.json",
+        "packages/dlt-source-x/src/dlt_source_x/data.md",
+        "packages/dlt-source-x/tests/mock_responses/README.md",
+    ],
+)
+def test_anything_else_beside_the_docs_runs_the_suites(pull_request, other: str) -> None:
+    assert not _run_scope_step(pull_request([*PACKAGE_DOCS, other]), "pull_request")
+
+
+def test_code_moved_to_a_docs_file_runs_the_suites(pull_request) -> None:
+    assert not _run_scope_step(pull_request(["docs/x.md"], removed=CODE), "pull_request")
+
+
+def test_main_runs_the_suites_whatever_changed(pull_request) -> None:
+    assert not _run_scope_step(pull_request(PACKAGE_DOCS), "push")
+
+
+def test_no_ci_job_can_be_skipped() -> None:
+    """`CI OK` is the one required check, so it waits for every job, and only a step may stand down."""
+    jobs = _load("ci.yml")["jobs"]
+    assert set(jobs["ci-ok"]["needs"]) == set(jobs) - {"ci-ok"}
+    assert [job_id for job_id, job in jobs.items() if "if" in job] == ["ci-ok"]

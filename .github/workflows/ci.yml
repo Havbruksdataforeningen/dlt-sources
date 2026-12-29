@@ -124,6 +124,28 @@ jobs:
         with:
           # No job pushes, so none needs the token left in .git/config.
           persist-credentials: false
+          # A pull request is checked out as a merge commit whose first parent is the
+          # base branch, which the next step compares against.
+          fetch-depth: 2
+      # The suites take minutes and read no docs, so a docs-only pull request leaves out
+      # the pytest step. The job still runs and reports, because CI OK fails on a skipped
+      # one. A file not listed here, a push to main or a git error: the suites run.
+      - name: Is this pull request docs only?
+        id: scope
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ] &&
+            git rev-parse --quiet --verify HEAD^2 &&
+            git diff --quiet HEAD^1 HEAD -- . \
+              ':(exclude,glob)*.md' \
+              ':(exclude,glob)docs/**/*.md' \
+              ':(exclude,glob)packages/*/*.md' \
+              ':(exclude,glob)packages/*/specs/*.md' \
+              ':(exclude,glob)packages/*/.dlt/*.toml.example'
+          then
+            echo "docs_only=true" >> "${GITHUB_OUTPUT}"
+            echo "::notice::Only docs changed, so the package suites are left out."
+          fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
@@ -134,6 +156,7 @@ jobs:
       # So this command means the same thing here and on a laptop.
       # Coverage is printed, never enforced — see docs/testing.md.
       - name: pytest
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           set -euo pipefail
           for d in packages/*/; do
