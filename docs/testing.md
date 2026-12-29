@@ -14,4 +14,6 @@ So whatever `uv run pytest` does in your package has to pass without them. Tests
 
 Every package's suite runs on every pull request, not only the ones you changed. That is simple and catches a change in one package that breaks another; make it smarter when it gets slow, not before. Coverage is printed, never enforced.
 
+The one exception is a pull request that changes only docs: Markdown and `.toml.example` files. The suites read none of these, so the test jobs report without running them. Everything else still runs, including the root tests, which check links and changelogs, and the build, because a package's README is its PyPI page. Any other file means the suites run, so a test must not depend on a Markdown file. The rule is in the `test` job in [`ci.yml`](../.github/workflows/ci.yml).
+
 A test run writes only inside pytest's `tmp_path`, and CI fails if a `.duckdb` file or `~/.dlt/pipelines` appears. `dlt-source-aquabyte` points `DLT_LOCAL_DIR` and `DLT_DATA_DIR` at `tmp_path` in one fixture in its `conftest.py`; copy that.
